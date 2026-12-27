@@ -13,15 +13,19 @@ Four agents that trade Solana tokens on your own computer: on paper, on devnet o
 
 **Paper mode is the default.** Prices and quotes are live. Paper mode has no wallet, no private key and no real order.
 
-## Start
+## Install and start
 
-You need Node 22.18 or later.
+1. Install [Node](https://nodejs.org) 22.18 or later. Make sure with `node --version`.
+2. Run this command. It downloads and starts the crew:
 
 ```sh
 npx -y github:calydra-fun/crewbot
 ```
 
-Open http://127.0.0.1:3420 and press **Start**. No account and no key are necessary.
+3. Open http://127.0.0.1:3420 and press **Start**. No account and no key are necessary.
+4. Optional: [connect your AI subscription](#chat-with-your-ai-subscription) to ask the crew questions.
+
+Press Ctrl+C in the terminal to stop the crew. Run the same command to start it again with the same books.
 
 ```sh
 npx -y github:calydra-fun/crewbot --start --style Careful   # start immediately with careful rules
@@ -34,6 +38,7 @@ npx -y github:calydra-fun/crewbot --help
 | `--key` | Key file of the wallet, for `devnet` or `mainnet`. |
 | `--port` | Port of the page. The default is 3420. |
 | `--data` | Folder of the books. The default is `~/.calydra`. |
+| `--ai` | `codex` or `opencode`: the AI program that answers in the chat. |
 | `--start` | Start the crew immediately. |
 | `--style` | `Careful`, `Balanced` or `Bold` rules. |
 
@@ -64,9 +69,35 @@ npx -y github:calydra-fun/crewbot --mode mainnet --key ./trading-wallet.json
 
 **Your own node.** The public Solana nodes are slow and refuse many requests. Set `SOLANA_RPC_URL` to a different node. The crew does not show this address, because it can contain a key.
 
-## Chat with your own AI
+## Chat with your AI subscription
 
-The crew trades without an AI. Connect one to ask questions. Use any service that accepts the chat completions format with tools.
+The crew trades without an AI. Connect one to ask questions. The crew can use an AI program that is on your computer and signed in. That program uses your subscription. You give no key to the crew.
+
+| Program | Use it with | Install | Sign in |
+| --- | --- | --- | --- |
+| [Codex](https://learn.chatgpt.com/docs/non-interactive-mode) | ChatGPT plan | `npm install -g @openai/codex` | `codex login` |
+| [OpenCode](https://opencode.ai/docs/providers/) | ChatGPT plan, GitHub Copilot and more | `npm install -g opencode-ai` | `opencode auth login` |
+
+1. Install one program and sign in.
+2. Start the crew.
+3. Press **Connect Codex** or **Connect OpenCode** below the chat.
+
+Or connect in the start command:
+
+```sh
+npx -y github:calydra-fun/crewbot --ai codex
+AI_MODEL=<provider/model> npx -y github:calydra-fun/crewbot --ai opencode   # AI_MODEL is optional
+```
+
+The crew keeps this selection for the next start. Press **Disconnect** to remove it. Each question uses the limits of your plan. This function works on macOS and Linux. On Windows, use WSL.
+
+**What the AI program gets.** It gets your questions, rules, positions and recent cases, and it sends them to its service. The crew turns off its shell, web search and plugins, and starts it in an empty folder. The key of your wallet and the address of your Solana node do not go to it.
+
+**Claude.** Use an API key, as shown below. Anthropic does not permit other apps to send requests through a Free, Pro or Max plan for their users: see [their rules](https://code.claude.com/docs/en/legal-and-compliance).
+
+## Chat with a local model or an API key
+
+Use any service that accepts the chat completions format with tools.
 
 ```sh
 # a model on your computer, for example with Ollama
@@ -79,7 +110,9 @@ read -rs AI_KEY && export AI_KEY
 
 Start the crew again after you set these values. Your questions, rules, positions and recent cases go to the service that you choose. The key stays in the program and does not go to the page.
 
-The AI cannot buy a token and cannot change a rule. It can ask the Skeptic to check a token. If you turn on **Ask me before each order**, you press the button for each buy.
+## What the AI can do
+
+The AI cannot buy a token and cannot change a rule. It can ask the Skeptic to check a token, and it can start or stop the crew. If you turn on **Ask me before each order**, you press the button for each buy.
 
 ## The rules
 

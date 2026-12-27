@@ -5,6 +5,7 @@ import { bodyLimit } from "hono/body-limit";
 import { secureHeaders } from "hono/secure-headers";
 import { agents, MINT, type Room } from "./chat.ts";
 import { BY_YOU, type Crew } from "./crew.ts";
+import { isApp } from "./local.ts";
 import type { Rules } from "./rules.ts";
 
 type Body = Record<string, unknown>;
@@ -36,6 +37,7 @@ export function app(crew: Crew) {
 	post("decline", (d) => crew.decline(String(d.id)));
 	post("close", (d) => crew.close(String(d.id), BY_YOU));
 	post("check", (d) => { if (!MINT.test(String(d.mint))) throw new Error("Use a Solana token address."); return crew.check(String(d.mint)); });
+	post("ai", (d) => { if (d.app !== null && !isApp(d.app)) throw new Error("This AI program is not in the list."); return crew.connect(d.app); });
 	post("clear", () => crew.clearChat());
 	// The answer can take a minute. The page sees it in the next view.
 	post("chat", (d) => {

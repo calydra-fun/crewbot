@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import { serve } from "@hono/node-server";
 import { Crew, type Ai } from "./crew.ts";
 import { connect, modes, wallet, type Desk, type Mode } from "./desk.ts";
+import { apps, isApp } from "./local.ts";
 import { solana } from "./market.ts";
 import { defaults, styles } from "./rules.ts";
 import { app } from "./server.ts";
@@ -21,13 +22,18 @@ const help = `crewbot: four trading agents for Solana on your computer. Live pri
   --key <file>      Key file of solana-keygen for devnet or mainnet. With no file, the crew makes a new wallet
   --start           Start the crew immediately
   --style <name>    Set all rules: ${Object.keys(styles).join(", ")}
+  --ai <name>       Connect an AI program of this computer: codex or opencode
   --version, --help
 
 Each mode has its own books. SOLANA_RPC_URL sets your own Solana node.
 
-Chat with your own AI (optional). Use any address that accepts the chat completions format:
+Chat with your AI subscription (optional). Install and sign in to one of these programs:
+  codex      ChatGPT plan. Then add --ai codex, or press Connect on the page
+  opencode   GitHub Copilot and more. Then add --ai opencode, or press Connect
+
+Or use any address that accepts the chat completions format, also a local model:
   AI_URL     for example http://127.0.0.1:11434/v1/chat/completions
-  AI_MODEL   name of the model
+  AI_MODEL   name of the model. It also selects the model of codex or opencode
   AI_KEY     key of the service. A local model does not use one`;
 
 const stop = (line: string): never => { console.error(line); process.exit(1); };
@@ -45,7 +51,7 @@ function lock(dir: string) {
 	process.on("exit", () => rmSync(file, { force: true }));
 }
 
-let o; try { o = parseArgs({ options: { port: { type: "string", default: "3420" }, data: { type: "string", default: join(homedir(), ".calydra") }, mode: { type: "string", default: "paper" }, key: { type: "string" }, start: { type: "boolean" }, style: { type: "string" }, version: { type: "boolean" }, help: { type: "boolean", short: "h" } } }).values; } catch (e) { stop(`${(e as Error).message}\n\n${help}`); }
+let o; try { o = parseArgs({ options: { port: { type: "string", default: "3420" }, data: { type: "string", default: join(homedir(), ".calydra") }, mode: { type: "string", default: "paper" }, key: { type: "string" }, ai: { type: "string" }, start: { type: "boolean" }, style: { type: "string" }, version: { type: "boolean" }, help: { type: "boolean", short: "h" } } }).values; } catch (e) { stop(`${(e as Error).message}\n\n${help}`); }
 const v = o!;
 if (v.help) { console.log(help); process.exit(0); }
 if (v.version) { console.log(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version); process.exit(0); }
@@ -54,7 +60,9 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) stop("Set --port from 1
 if (!modes.includes(mode)) stop(`Set --mode to ${modes.join(", ")}.`);
 if (v.key && mode === "paper") stop("Paper mode does not use a wallet. Remove --key, or set --mode to devnet or mainnet.");
 if (v.style && !Object.hasOwn(styles, v.style)) stop(`Set --style to ${Object.keys(styles).join(", ")}.`);
-if (!!AI_URL !== !!AI_MODEL) stop("Set AI_URL and AI_MODEL together.");
+if (AI_URL && !AI_MODEL) stop("Set AI_MODEL together with AI_URL.");
+if (AI_URL && v.ai) stop("Use --ai or AI_URL, not the two together.");
+if (v.ai && !isApp(v.ai)) stop(`Set --ai to ${Object.keys(apps).join(" or ")}.`);
 if (AI_URL && !URL.canParse(AI_URL)) stop("AI_URL is not an address. Example: http://127.0.0.1:11434/v1/chat/completions");
 const ai: Ai | null = AI_URL && AI_MODEL ? { url: AI_URL, model: AI_MODEL, key: AI_KEY } : null;
 
@@ -62,9 +70,10 @@ lock(dir);
 let crew!: Crew, desk: Desk | null = null; const key = v.key ? resolve(v.key) : join(dir, "key.json");
 try { if (mode !== "paper") desk = await connect(mode, wallet(key, !v.key), SOLANA_RPC_URL); crew = new Crew(solana, dir, ai, desk); } catch (e) { stop((e as Error).message); }
 if (v.style) crew.setRules({ ...defaults, ...styles[v.style] });
+if (isApp(v.ai)) try { await crew.connect(v.ai); } catch (e) { stop((e as Error).message); }
 if (v.start) crew.start();
 serve({ fetch: app(crew).fetch, port, hostname: "127.0.0.1" }, () => {
-	console.log(`Calydra crew: http://127.0.0.1:${port}\nBooks: ${dir}\nAI: ${ai ? ai.model : "none (set AI_URL and AI_MODEL to chat)"}\n${desk ? `${mode === "mainnet" ? "MAINNET: real money" : "Devnet: real transactions, test SOL, no real money"}\nWallet: ${desk.address}\nKey file: ${key}. Make a copy of it. Do not show it to anybody` : "Paper mode: live prices, no wallet, no real orders"}. The crew ${crew.saved.on ? "runs" : "is stopped. Press Start on the page"}.`);
+	console.log(`Calydra crew: http://127.0.0.1:${port}\nBooks: ${dir}\nAI: ${crew.aiName ?? "none (press Connect on the page)"}\n${desk ? `${mode === "mainnet" ? "MAINNET: real money" : "Devnet: real transactions, test SOL, no real money"}\nWallet: ${desk.address}\nKey file: ${key}. Make a copy of it. Do not show it to anybody` : "Paper mode: live prices, no wallet, no real orders"}. The crew ${crew.saved.on ? "runs" : "is stopped. Press Start on the page"}.`);
 	let last = ""; const loop = async () => { await crew.tick(); const line = `${crew.voice}: ${crew.error ?? crew.says[crew.voice]}`; if (crew.saved.on && line !== last) console.log(`${new Date().toISOString().slice(11, 19)} ${last = line}`); setTimeout(loop, 12_000); }; void loop();
 }).on("error", (e: NodeJS.ErrnoException) => stop(e.code === "EADDRINUSE" ? `Port ${port} is in use. Set --port to a different number.` : e.message));
 for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, () => process.exit(0));

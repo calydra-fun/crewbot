@@ -50,7 +50,7 @@ test("damaged books stop the start and stay on the disk", () => {
 	const d = dir(); writeFileSync(join(d, "crew.json"), "{oops"); assert.throws(() => new Crew(fake(), d), /damaged/); assert.equal(readFileSync(join(d, "crew.json"), "utf8"), "{oops");
 });
 test("chat with no AI: an address gets a check, words get help", async () => {
-	const c = new Crew(fake(), dir()); await c.talk("crew", "hello"); assert.match(c.saved.chat.at(-1)!.text, /AI_URL/);
+	const c = new Crew(fake(), dir()); await c.talk("crew", "hello"); assert.match(c.saved.chat.at(-1)!.text, /press Connect/i); 
 	await c.talk("skeptic", `look at ${mint}`); assert.equal(c.saved.chat.at(-1)!.case, c.saved.cases[0].id);
 });
 

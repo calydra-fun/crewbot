@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { complete, Refused } from "./ai.ts";
 import { MINT, type Action, type Agent, type Room, type Turn } from "./chat.ts";
 import type { Desk, Fill, Order, Sent } from "./desk.ts";
+import { apps, ask, isApp, ready, type App } from "./local.ts";
 import type { Market } from "./market.ts";
 import { blocked, clean, defaults, exit, open, profit, room as left, scout, skeptic, styles, today, usd, value, type Check, type Facts, type Position, type Rules, type Token } from "./rules.ts";
 
@@ -10,9 +11,9 @@ export type Case = { id: string; at: number; mint: string; symbol: string; name:
 export type Msg = { id: string; at: number; room: Room; who: "you" | "app" | Agent; text: string; case?: string };
 type Job = { buy: Position; case: string } | { sell: string; why: string };
 /** `owner` names the wallet of the books. `order` is on its way to the network. */
-export type Saved = { rules: Rules; on: boolean; ask: boolean; cases: Case[]; positions: Position[]; chat: Msg[]; owner: string; order: (Sent & { job: Job }) | null };
-/** Any address that accepts the chat completions format with tools. */
-export type Ai = { url: string; model: string; key?: string };
+export type Saved = { rules: Rules; on: boolean; ask: boolean; cases: Case[]; positions: Position[]; chat: Msg[]; owner: string; order: (Sent & { job: Job }) | null; ai: App | null };
+/** Any address that accepts the chat completions format with tools, or an AI program on this computer. */
+export type Ai = { url: string; model: string; key?: string } | { app: App; model?: string };
 
 const id = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 export const BY_YOU = "you closed it";
@@ -21,7 +22,7 @@ const text = (e: unknown) => (e instanceof Error ? e.message : "The request fail
 
 /** The crew: it reads the market, applies the rules and writes the books. With no `Desk` it works on paper: no wallet and no transaction. */
 export class Crew {
-	saved: Saved = { rules: defaults, on: false, ask: false, cases: [], positions: [], chat: [], owner: "paper", order: null };
+	saved: Saved = { rules: defaults, on: false, ask: false, cases: [], positions: [], chat: [], owner: "paper", order: null, ai: null };
 	funds: Awaited<ReturnType<Desk["funds"]>> | null = null;
 	says: Record<Agent, string> = { scout: "I look for tokens.", skeptic: "I look for problems.", trader: "I send the orders.", keeper: "I watch the exits." };
 	voice: Agent = "scout"; error: string | null = null; typing: { room: Room; agent: Agent } | null = null; board: Token[] = [];
@@ -37,7 +38,11 @@ export class Crew {
 		this.saved.owner = owner;
 	}
 	get file() { return join(this.dir, "crew.json"); }
-	get hasAi() { return !!this.ai; }
+	/** The name of the AI that answers. An address from the start command goes first. */
+	get aiName() { const ai = this.brain; return ai ? ("app" in ai ? apps[ai.app].name : ai.model) : null; }
+	private get brain(): Ai | null { return this.ai ?? (isApp(this.saved.ai) ? { app: this.saved.ai, model: process.env.AI_MODEL } : null); }
+	/** Connects an AI program of this computer, or disconnects it. */
+	async connect(app: App | null) { if (app) await ready(app, process.env.AI_MODEL); this.set({ ai: app }); }
 	get mode() { return this.desk?.mode ?? "paper"; }
 
 	private set(p: Partial<Saved>) {
@@ -185,14 +190,16 @@ export class Crew {
 		const mint = line.match(/[1-9A-HJ-NP-Za-km-z]{32,44}/)?.[0], first: Agent = room === "crew" ? "scout" : room;
 		this.post({ room, who: "you", text: line }); this.typing = { room, agent: first };
 		try {
-			if (!this.ai) {
-				if (mint && MINT.test(mint)) await this.check(mint, room); else this.post({ room, who: "app", text: "No AI is connected. Set AI_URL and AI_MODEL, then start the crew again. Token addresses work without an AI." });
+			const ai = this.brain;
+			if (!ai) {
+				if (mint && MINT.test(mint)) await this.check(mint, room); else this.post({ room, who: "app", text: "No AI is connected. Press Connect below. Token addresses work without an AI." });
 				return;
 			}
 			const notes: string[] = [];
 			for (let i = 0; i < 3; i++) {
 				const turns: Turn[] = [...this.saved.chat.filter((m) => m.room === room && m.who !== "app").slice(-16).map((m) => ({ who: m.who, text: m.text })), ...notes.map((n) => ({ who: "app" as const, text: n }))];
-				const r = await complete(this.ai.url, this.ai.key ? { authorization: `Bearer ${this.ai.key}` } : {}, { model: this.ai.model }, { room, turns, data: this.snapshot(), last: i === 2 }, 120_000);
+				const q = { room, turns, data: this.snapshot(), last: i === 2 };
+				const r = "app" in ai ? await ask(ai.app, ai.model, q) : await complete(ai.url, ai.key ? { authorization: `Bearer ${ai.key}` } : {}, { model: ai.model }, q, 120_000);
 				for (const m of r.say) this.post({ room, who: m.agent, text: m.text });
 				if (!r.actions.length) break;
 				for (const a of r.actions) notes.push(await this.act(a, room).catch((e) => `${a.do} failed: ${text(e)}`));
@@ -202,6 +209,6 @@ export class Crew {
 	/** All that the page shows. */
 	view() {
 		const { positions, rules, order, owner: _, ...s } = this.saved, now = Date.now(), sum = (ps: Position[]) => ps.reduce((a, p) => a + profit(p), 0);
-		return { ...s, rules, positions: positions.slice(0, 100).map((p) => ({ ...p, worth: value(p), result: profit(p) })), total: sum(positions), today: today(positions, now), room: left(positions, rules, now), says: this.says, voice: this.voice, error: this.error, typing: this.typing, looked: this.board.length, ai: this.hasAi, mode: this.mode, address: this.desk?.address ?? null, funds: this.funds, order: order && { side: order.side, symbol: order.symbol, sig: order.sig } };
+		return { ...s, rules, positions: positions.slice(0, 100).map((p) => ({ ...p, worth: value(p), result: profit(p) })), total: sum(positions), today: today(positions, now), room: left(positions, rules, now), says: this.says, voice: this.voice, error: this.error, typing: this.typing, looked: this.board.length, ai: this.aiName, app: this.ai ? null : this.saved.ai, mode: this.mode, address: this.desk?.address ?? null, funds: this.funds, order: order && { side: order.side, symbol: order.symbol, sig: order.sig } };
 	}
 }

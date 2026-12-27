@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.0
+
+- Use your AI subscription in the chat: connect Codex (ChatGPT plan) or OpenCode (ChatGPT plan, GitHub Copilot and more) on the page or with `--ai`. No API key is necessary.
+- The AI program gets no shell, no web search, no wallet key and no address of your Solana node.
+- New install steps in the README.
+
 ## v0.1.0
 
 - Four agents: the Scout finds tokens, the Skeptic does eight checks, the Trader sends the orders, the Keeper closes them.
