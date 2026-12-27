@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.1
+
+- The chat gives the exact number and the rule for each check that failed.
+
 ## v0.2.0
 
 - Use your AI subscription in the chat: connect Codex (ChatGPT plan) or OpenCode (ChatGPT plan, GitHub Copilot and more) on the page or with `--ai`. No API key is necessary.

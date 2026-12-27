@@ -173,7 +173,7 @@ export class Crew {
 		return JSON.stringify({
 			mode: this.mode, crewRuns: on, askFirst: ask, rules, todayUsd: +today(positions, now).toFixed(2), roomTodayUsd: +left(positions, rules, now).toFixed(2),
 			open: positions.filter((p) => !p.closed).map((p) => ({ a: p.mint, sym: p.symbol, paid: p.usd, now: +value(p).toFixed(2) })), closed: positions.filter((p) => p.closed).slice(0, 8).map((p) => ({ sym: p.symbol, result: +profit(p).toFixed(2), why: p.closed!.why })),
-			cases: cases.slice(0, 12).map((c) => ({ a: c.mint, sym: c.symbol, state: c.state, note: c.note.slice(0, 120) })),
+			cases: cases.slice(0, 12).map((c) => ({ a: c.mint, sym: c.symbol, state: c.state, note: c.note.slice(0, 120), ...(c.state === "rejected" ? { fails: c.checks.filter((x) => !x.ok).map((x) => `${x.name}: ${x.value}, rule ${x.limit}`) } : {}) })),
 			match: this.matches(now).slice(0, 8).map((x) => short(x.t)), trending: [...this.board].sort((a, b) => b.vol1h - a.vol1h).slice(0, 12).map(short),
 		}).slice(0, 12_000);
 	}
