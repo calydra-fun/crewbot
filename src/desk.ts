@@ -1,4 +1,4 @@
-import { createPrivateKey, generateKeyPairSync, sign, type KeyObject } from "node:crypto";
+import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, type KeyObject } from "node:crypto";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { change, encode, land, memo, read, result, rpc, sol, units, USDC, type Funds, type Meta, type Rpc } from "./solana.ts";
@@ -35,8 +35,9 @@ export function wallet(file: string, make = false): Wallet {
 	let n: unknown; try { n = JSON.parse(text); } catch { throw bad(); }
 	if (!Array.isArray(n) || n.length !== 64 || n.some((v) => !Number.isInteger(v) || v < 0 || v > 255)) throw bad();
 	const b = Buffer.from(n), x = b.subarray(32).toString("base64url"); let key: KeyObject;
-	// Node refuses a key with two halves that do not agree.
+	// Node 22 accepts two halves that do not agree, so compare the public half here.
 	try { key = createPrivateKey({ key: { kty: "OKP", crv: "Ed25519", d: b.subarray(0, 32).toString("base64url"), x }, format: "jwk" }); } catch { throw bad(); }
+	if (createPublicKey(key).export({ format: "jwk" }).x !== x) throw bad();
 	return { address: encode(b.subarray(32)), sign: (m) => sign(null, m, key) };
 }
 function signed(w: Wallet, tx: Uint8Array) { const s = w.sign(read(tx).message), out = Uint8Array.from(tx); out.set(s, 1); return { tx: b64(out), sig: encode(s) }; }
