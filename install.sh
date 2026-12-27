@@ -20,7 +20,7 @@ main() {
 # Written by https://calydra.fun/sh/install. The fixed name stops a second crew on the same books.
 mkdir -p "$HOME/.calydra"
 exec docker run --rm --name crewbot --user "$(id -u):$(id -g)" -p "127.0.0.1:${CREWBOT_PORT:-3420}:3420" -v "$HOME/.calydra:/data" \
-	-e SOLANA_RPC_URL -e AI_URL -e AI_MODEL -e AI_KEY ghcr.io/calydra-fun/crewbot:latest "$@"
+	-e SOLANA_RPC_URL -e AI_URL -e AI_MODEL -e AI_KEY -e NOTIFY_URL ghcr.io/calydra-fun/crewbot:latest "$@"
 RUN
 		chmod +x "$bin/crewbot"
 		echo "To connect Codex or OpenCode, install Node and run this script again."

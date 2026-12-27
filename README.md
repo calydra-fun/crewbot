@@ -9,7 +9,7 @@ Four agents that trade Solana tokens on your own computer: on paper, on devnet o
 | Scout | Finds tokens that agree with your rules. |
 | Skeptic | Does eight checks and rejects a token that fails one. |
 | Trader | Sends the order. It obeys the order size and the daily loss limit. |
-| Keeper | Closes a position at the stop loss or at the profit target. |
+| Keeper | Closes a position at the stop loss, the profit target, the trailing stop or the time limit. |
 
 **Paper mode is the default.** Prices and quotes are live. Paper mode has no wallet, no private key and no real order.
 
@@ -52,6 +52,66 @@ Keep `127.0.0.1:` in the command. The page has no login, so do not open it to yo
 | `--start` | Start the crew immediately. |
 | `--style` | `Careful`, `Balanced` or `Bold` rules. |
 
+## Run it on a VPS
+
+The crew works only while the program runs. A small server keeps it on day and night.
+
+| Item | Minimum |
+| --- | --- |
+| Processor | 1 vCPU, x86_64 or arm64 |
+| Memory | 512 MB |
+| Free disk | 1 GB |
+| System | Linux with Node 22.18 or later, or Docker |
+| Network | Outgoing HTTPS. SSH is the only port that you open |
+
+We measured a paper crew for 45 seconds in a container with 1 CPU. It used 47 MB of memory at the peak, approximately 1% of the CPU and 0.5 MB of download. That is approximately 1 GB of download each day. Codex and OpenCode are separate programs and need more memory.
+
+1. Connect to the server and install crewbot with the command above.
+2. Keep it on with Docker:
+
+```sh
+docker run -d --name crewbot --restart unless-stopped --memory 256m -p 127.0.0.1:3420:3420 -v crewbot:/data ghcr.io/calydra-fun/crewbot --start
+```
+
+Or keep it on with systemd, if you installed it with Node:
+
+```sh
+mkdir -p ~/.config/systemd/user
+cat > ~/.config/systemd/user/crewbot.service <<EOF
+[Service]
+Environment="PATH=$PATH"
+EnvironmentFile=-%h/.config/crewbot.env
+ExecStart=%h/.local/bin/crewbot --start
+Restart=on-failure
+RestartSec=10
+[Install]
+WantedBy=default.target
+EOF
+systemctl --user daemon-reload
+systemctl --user enable --now crewbot
+sudo loginctl enable-linger "$USER"
+```
+
+3. On your computer, open a tunnel. Then open http://127.0.0.1:3420:
+
+```sh
+ssh -L 3420:127.0.0.1:3420 <user>@<server>
+```
+
+**Do not open port 3420 in the firewall.** The page has no login.
+
+### Messages on your phone
+
+Set `NOTIFY_URL` and the crew sends you a message for each order that waits, each buy, each close and each sale that fails.
+
+| App | `NOTIFY_URL` |
+| --- | --- |
+| Discord | Webhook address of the channel |
+| Slack | Address of an incoming webhook |
+| Telegram | `https://api.telegram.org/bot<token>/sendMessage?chat_id=<number>` |
+
+With systemd, write `NOTIFY_URL=...` in `~/.config/crewbot.env`, run `chmod 600` on the file and restart the service. With Docker, add `-e NOTIFY_URL` to the command. The messages only go out. An answer in the chat app does nothing: approve an order on the page. The address is a secret. The crew does not show it.
+
 ## Three modes
 
 | `--mode` | Wallet | Transactions | Money |
@@ -70,7 +130,7 @@ crewbot --mode mainnet --key ./trading-wallet.json
 **Mainnet.** The crew buys with USDC and sells for USDC. It also needs some SOL for the fees.
 
 - It starts with the `Careful` rules and asks you before each buy. You can change this on the page.
-- The stop loss and the profit target sell with no question.
+- The Keeper sells with no question at the stop loss, the profit target, the trailing stop and the time limit.
 - Before it signs, it simulates the swap. It signs only if the swap has one signer, calls only Jupiter and the token account programs, and gives the result of the order.
 - It sends one order at a time and saves it first. After a restart it finds the result and does not send the order again.
 - The maximum network fee is 0.01 SOL for each swap. The maximum price change is 1% for a buy and 3% for a sale.
@@ -135,6 +195,10 @@ Change the rules on the page. The three styles are start points.
 | Open positions | 4 |
 | Stop loss | 20% |
 | Profit target | 40% |
+| Trailing stop | 15% |
+| Longest hold | 24 hours |
+| Wait to buy again | 12 hours |
+| Price rise | 5% |
 | Lowest liquidity | $15,000 |
 | Fewest holders | 300 |
 | Top holders | 35% |
@@ -142,6 +206,13 @@ Change the rules on the page. The three styles are start points.
 | Exit cost | 5% |
 | Lowest age | 1 hour |
 | Highest age | 30 days |
+
+- **Trailing stop:** it starts when the gain is 15%. Then the crew sells if the price falls 15% from its highest point.
+- **Longest hold:** the crew sells a position after this time.
+- **Wait to buy again:** after a close, the crew does not buy the same token again during this time.
+- **Price rise:** an order that waited for you stops if the price rose more than this after the check.
+
+Set one of these four to 0 to turn it off. If you update from v0.3.0 or earlier, your saved rules keep them off until you set them or select a style.
 
 The code makes each trade decision, not the AI: see [`src/rules.ts`](src/rules.ts).
 
@@ -158,8 +229,8 @@ To delete everything, stop the crew and delete the folder. **First move your mon
 ## Safety
 
 - The page answers this computer only. It has no login, so do not put it on the internet.
-- For a crew on a server, use an SSH tunnel: `ssh -L 3420:127.0.0.1:3420 <server>`.
-- The program sends requests to `jup.ag` (tokens, prices, quotes), `rugcheck.xyz` (risk flags), your AI service, and a Solana node in devnet and mainnet mode.
+- For a crew on a server, use an SSH tunnel: see [Run it on a VPS](#run-it-on-a-vps).
+- The program sends requests to `jup.ag` (tokens, prices, quotes), `rugcheck.xyz` (risk flags), your AI service, your chat app if you set `NOTIFY_URL`, and a Solana node in devnet and mainnet mode.
 - A paper result does not include a failed transaction, a network fee or a price that moves before your order.
 - No person outside the project has audited this code. Read [`src/desk.ts`](src/desk.ts) before you use real money.
 - A stop loss is not a guarantee. The price can fall quickly, or nobody buys the token.

@@ -5,7 +5,7 @@ import { MINT, type Action, type Agent, type Room, type Turn } from "./chat.ts";
 import type { Desk, Fill, Order, Sent } from "./desk.ts";
 import { apps, ask, isApp, ready, type App } from "./local.ts";
 import type { Market } from "./market.ts";
-import { blocked, clean, defaults, exit, open, profit, room as left, scout, skeptic, styles, today, usd, value, type Check, type Facts, type Position, type Rules, type Token } from "./rules.ts";
+import { blocked, clean, defaults, exit, mark, moved, open, profit, room as left, scout, skeptic, styles, today, usd, value, type Check, type Facts, type Position, type Rules, type Token } from "./rules.ts";
 
 export type Case = { id: string; at: number; mint: string; symbol: string; name: string; reasons: string[]; checks: Check[]; mcap: number; state: "rejected" | "waiting" | "sent" | "bought" | "failed" | "held" | "declined"; note: string };
 export type Msg = { id: string; at: number; room: Room; who: "you" | "app" | Agent; text: string; case?: string };
@@ -25,7 +25,7 @@ export class Crew {
 	saved: Saved = { rules: defaults, on: false, ask: false, cases: [], positions: [], chat: [], owner: "paper", order: null, ai: null };
 	funds: Awaited<ReturnType<Desk["funds"]>> | null = null;
 	says: Record<Agent, string> = { scout: "I look for tokens.", skeptic: "I look for problems.", trader: "I send the orders.", keeper: "I watch the exits." };
-	voice: Agent = "scout"; error: string | null = null; typing: { room: Room; agent: Agent } | null = null; board: Token[] = [];
+	voice: Agent = "scout"; error: string | null = null; typing: { room: Room; agent: Agent } | null = null; /** An order that waits, a buy, a close, or a sell that fails. */ notify: (line: string) => void = () => {}; board: Token[] = [];
 	private market: Market; private dir: string; private ai: Ai | null; private desk: Desk | null; private sending = false; private counted = 0; private working = false; private closing = new Set<string>(); private quoted = new Map<string, number>();
 
 	constructor(market: Market, dir: string, ai: Ai | null = null, desk: Desk | null = null) {
@@ -74,7 +74,7 @@ export class Crew {
 		else {
 			const why = blocked(positions, t.id, rules, at);
 			if (why) { c.state = "held"; c.note = why; this.say("trader", `No order for ${t.symbol}. ${why}`); }
-			else if (manual || this.saved.ask) { c.state = "waiting"; c.note = "The Trader waits for your answer."; this.say("trader", `Can I buy ${usd(rules.size)} of ${t.symbol}?`); }
+			else if (manual || this.saved.ask) { c.state = "waiting"; c.note = "The Trader waits for your answer."; const line = `Can I buy ${usd(rules.size)} of ${t.symbol}?`; this.say("trader", line); if (!manual) this.notify(`${line} Answer on the page.`); }
 			else { c.state = "sent"; c.note = "The order is on its way."; }
 		}
 		this.set({ cases: [c, ...this.saved.cases].slice(0, 200) });
@@ -108,11 +108,11 @@ export class Crew {
 		if ("buy" in job) {
 			if (!fill) { this.set({ order: null }); this.edit(job.case, { state: "failed", note: lost }); this.log("failed", { sig }); return this.say("trader", lost); }
 			const q = job.buy, tokens = (q.tokens * Number(fill.raw)) / Number(q.raw), p: Position = { ...q, usd: fill.usd, raw: fill.raw, tokens, entry: fill.usd / tokens, ...(sig && { sig }) }, note = `${this.desk ? "Order" : "Paper order"}: ${usd(p.usd)} of ${p.symbol}.`;
-			this.set({ order: null, positions: [p, ...this.saved.positions], cases: this.saved.cases.map((c) => (c.id === job.case ? { ...c, state: "bought", note } : c)) }); this.log("buy", { position: p }); return this.say("trader", note);
+			this.set({ order: null, positions: [p, ...this.saved.positions], cases: this.saved.cases.map((c) => (c.id === job.case ? { ...c, state: "bought", note } : c)) }); this.log("buy", { position: p }); this.notify(note); return this.say("trader", note);
 		}
 		const p = this.saved.positions.find((x) => x.id === job.sell); if (!fill || !p) { this.set({ order: null }); this.log("failed", { sig }); return this.say("keeper", lost); }
 		const closed = { at: Date.now(), usd: fill.usd, why: job.why, ...(sig && { sig }) }; this.set({ order: null, positions: this.saved.positions.map((x) => (x.id === p.id ? { ...x, closed } : x)) }); this.log("sell", { position: p.id, closed });
-		const line = `Closed ${p.symbol}: ${job.why}. ${closed.usd >= p.usd ? "Profit" : "Loss"} ${usd(Math.abs(closed.usd - p.usd))}.`; this.say("keeper", line); this.post({ room: "crew", who: "keeper", text: line });
+		const line = `Closed ${p.symbol}: ${job.why}. ${closed.usd >= p.usd ? "Profit" : "Loss"} ${usd(Math.abs(closed.usd - p.usd))}.`; this.say("keeper", line); this.notify(line); this.post({ room: "crew", who: "keeper", text: line });
 	}
 	async check(mint: string, room?: Room): Promise<Case> {
 		const [t] = await this.market.tokens([mint]); if (!t) throw new Error("Jupiter does not list this token.");
@@ -122,7 +122,7 @@ export class Crew {
 	async approve(key: string) {
 		const c = this.saved.cases.find((x) => x.id === key); if (c?.state !== "waiting") throw new Error("This order does not wait for an answer.");
 		const f = await this.market.facts(c.mint, this.saved.rules.size), cur = this.saved.cases.find((x) => x.id === key); if (cur?.state !== "waiting") return;
-		const checks = skeptic(f, this.saved.rules), why = blocked(this.saved.positions, c.mint, this.saved.rules, Date.now()), n: Case = { ...cur, checks };
+		const checks = skeptic(f, this.saved.rules), why = blocked(this.saved.positions, c.mint, this.saved.rules, Date.now()) ?? moved(c.mcap, f.token.mcap, this.saved.rules), n: Case = { ...cur, checks };
 		if (checks.some((x) => !x.ok)) { n.state = "rejected"; n.note = `Failed the second check: ${failed(checks)}.`; } else if (why) { n.state = "held"; n.note = why; } else { n.state = "sent"; n.note = "The order is on its way."; }
 		this.edit(key, n); if (n.state === "sent") await this.buy(key, f); this.log("answer", { case: this.saved.cases.find((x) => x.id === key) });
 	}
@@ -148,7 +148,7 @@ export class Crew {
 			await this.resume(); if (this.desk && Date.now() - this.counted > 60_000) { this.funds = await this.desk.funds(); this.counted = Date.now(); }
 			this.board = await this.market.board(); this.error = null; await this.marks();
 			if (!this.saved.on) return;
-			for (const p of this.saved.positions) { const why = !p.closed && exit(p, this.saved.rules); if (why && this.saved.on) await this.close(p.id, why).catch((e) => this.say("keeper", `I cannot sell ${p.symbol} now. ${text(e)}`)); }
+			for (const p of this.saved.positions) { const why = !p.closed && exit(p, this.saved.rules, Date.now()); if (why && this.saved.on) await this.close(p.id, why).catch((e) => { const line = `I cannot sell ${p.symbol} now. ${text(e)}`; if (this.says.keeper !== line) this.notify(line); this.say("keeper", line); }); }
 			if (this.sending || this.saved.order) return;
 			const now = Date.now(), full = blocked(this.saved.positions, "", this.saved.rules, now); if (full) return this.say("scout", `I wait. ${full}`);
 			const seen = new Set(this.saved.cases.filter((c) => now - c.at < 6 * 36e5).map((c) => c.mint)), best = this.matches(now).filter((x) => !seen.has(x.t.id))[0];
@@ -164,7 +164,7 @@ export class Crew {
 	private async marks() {
 		const next = this.saved.positions.filter((p) => !p.closed).sort((a, b) => (this.quoted.get(a.id) ?? 0) - (this.quoted.get(b.id) ?? 0)).slice(0, 4), at = new Map<string, number>();
 		await Promise.all(next.map(async (p) => { this.quoted.set(p.id, Date.now()); try { at.set(p.id, (await this.market.sell(p.mint, p.raw)) / p.tokens); } catch { /* the last price stays */ } }));
-		if (at.size) this.set({ positions: this.saved.positions.map((p) => (!p.closed && at.has(p.id) ? { ...p, price: at.get(p.id)! } : p)) });
+		if (at.size) this.set({ positions: this.saved.positions.map((p) => (!p.closed && at.has(p.id) ? mark(p, at.get(p.id)!) : p)) });
 	}
 
 	/** What the AI can see: the rules, the books, the last cases and the board. */

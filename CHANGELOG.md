@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.0
+
+- Four new rules: trailing stop, longest hold, wait to buy again, and price rise. Saved rules from an earlier version keep them off.
+- `NOTIFY_URL` sends a message to Discord, Slack or Telegram for each order that waits, each buy, each close and each sale that fails.
+- A guide to run the crew on a VPS, with the minimum size.
+
 ## v0.3.0
 
 - Install with one command: `curl -fsSL https://calydra.fun/sh/install | sh`. The script does not use sudo.

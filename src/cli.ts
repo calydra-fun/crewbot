@@ -8,6 +8,7 @@ import { Crew, type Ai } from "./crew.ts";
 import { connect, modes, wallet, type Desk, type Mode } from "./desk.ts";
 import { apps, isApp } from "./local.ts";
 import { solana } from "./market.ts";
+import { send, wrong } from "./notify.ts";
 import { defaults, styles } from "./rules.ts";
 import { app } from "./server.ts";
 
@@ -26,6 +27,8 @@ const help = `crewbot: four trading agents for Solana on your computer. Live pri
   --version, --help
 
 Each mode has its own books. SOLANA_RPC_URL sets your own Solana node.
+NOTIFY_URL sends you a message for each order that waits, each buy and each close.
+It takes a Discord or Slack webhook, or https://api.telegram.org/bot<token>/sendMessage?chat_id=<number>
 
 Chat with your AI subscription (optional). Install and sign in to one of these programs:
   codex      ChatGPT plan. Then add --ai codex, or press Connect on the page
@@ -55,7 +58,7 @@ let o; try { o = parseArgs({ options: { port: { type: "string", default: "3420" 
 const v = o!;
 if (v.help) { console.log(help); process.exit(0); }
 if (v.version) { console.log(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version); process.exit(0); }
-const port = Number(v.port), mode = v.mode as Mode, dir = mode === "paper" ? resolve(v.data!) : join(resolve(v.data!), mode), { SOLANA_RPC_URL, AI_URL, AI_MODEL, AI_KEY } = process.env;
+const port = Number(v.port), mode = v.mode as Mode, dir = mode === "paper" ? resolve(v.data!) : join(resolve(v.data!), mode), { SOLANA_RPC_URL, AI_URL, AI_MODEL, AI_KEY, NOTIFY_URL } = process.env;
 if (!Number.isInteger(port) || port < 1 || port > 65535) stop("Set --port from 1 to 65535.");
 if (!modes.includes(mode)) stop(`Set --mode to ${modes.join(", ")}.`);
 if (v.key && mode === "paper") stop("Paper mode does not use a wallet. Remove --key, or set --mode to devnet or mainnet.");
@@ -64,11 +67,13 @@ if (AI_URL && !AI_MODEL) stop("Set AI_MODEL together with AI_URL.");
 if (AI_URL && v.ai) stop("Use --ai or AI_URL, not the two together.");
 if (v.ai && !isApp(v.ai)) stop(`Set --ai to ${Object.keys(apps).join(" or ")}.`);
 if (AI_URL && !URL.canParse(AI_URL)) stop("AI_URL is not an address. Example: http://127.0.0.1:11434/v1/chat/completions");
+if (NOTIFY_URL && wrong(NOTIFY_URL)) stop(wrong(NOTIFY_URL)!);
 const ai: Ai | null = AI_URL && AI_MODEL ? { url: AI_URL, model: AI_MODEL, key: AI_KEY } : null;
 
 lock(dir);
 let crew!: Crew, desk: Desk | null = null; const key = v.key ? resolve(v.key) : join(dir, "key.json");
 try { if (mode !== "paper") desk = await connect(mode, wallet(key, !v.key), SOLANA_RPC_URL); crew = new Crew(solana, dir, ai, desk); } catch (e) { stop((e as Error).message); }
+if (NOTIFY_URL) crew.notify = (line) => void send(NOTIFY_URL, `Calydra crew (${mode}): ${line}`).then((bad) => bad && console.error(bad));
 if (v.style) crew.setRules({ ...defaults, ...styles[v.style] });
 if (isApp(v.ai)) try { await crew.connect(v.ai); } catch (e) { stop((e as Error).message); }
 if (v.start) crew.start();
