@@ -1,0 +1,45 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { blocked, clean, defaults as r, exit, open, profit, scout, skeptic, today, type Facts, type Quote, type Token } from "../src/rules.ts";
+
+const now = Date.UTC(2026, 11, 26, 12), h = 36e5;
+const t: Token = { id: "A", name: "A", symbol: "A", icon: null, decimals: 6, launchpad: null, price: 1, mcap: 1e6, liq: 50_000, holders: 900, created: now - 5 * h, canMint: false, canFreeze: false, top: 20, dev: null, devMints: 1, ch5m: 1, ch1h: 5, ch6h: 7, ch24h: 9, vol1h: 9000, vol24h: 1e5, buys1h: 9, sells1h: 4, net1h: 7, checked: false };
+const q: Quote = { usd: 50, raw: "49000000", tokens: 49, back: 49 };
+const f = (x: Partial<Facts> = {}, y: Partial<Token> = {}): Facts => ({ token: { ...t, ...y }, risks: [], rugged: false, quote: q, ...x });
+const bad = (x: Facts) => skeptic(x, r).filter((c) => !c.ok).map((c) => c.name);
+
+test("scout ignores wrong age, falling price and empty data", () => {
+	assert.ok(scout(t, r, now));
+	for (const x of [{ created: 0 }, { created: now - h / 2 }, { created: now - 31 * 24 * h }, { ch1h: -1 }, { net1h: 0 }, { price: 0 }, { liq: 100 }, { holders: 2 }, { price: NaN }]) assert.equal(scout({ ...t, ...x }, r, now), null, JSON.stringify(x));
+});
+test("skeptic passes a clean token and rejects each problem", () => {
+	assert.deepEqual(bad(f()), []);
+	assert.deepEqual(bad(f({}, { liq: 100 })), ["Liquidity"]);
+	assert.deepEqual(bad(f({}, { canMint: true, canFreeze: true })), ["New supply", "Freeze"]);
+	assert.deepEqual(bad(f({ risks: [{ name: "X", level: "danger", text: "" }] })), ["Contract risks"]);
+	assert.deepEqual(bad(f({ quote: { ...q, back: 40 } })), ["Exit cost"]);
+});
+test("skeptic rejects when data is missing", () => assert.deepEqual(bad(f({ risks: null, quote: null }, { top: null })), ["Top holders", "Contract risks", "Exit cost"]));
+test("trader stays inside the limits", () => {
+	const p = open(t, q, now);
+	assert.equal(blocked([], "B", r, now), null);
+	assert.match(blocked([p], "A", r, now)!, /already/);
+	assert.match(blocked([p, p, p, p], "B", r, now)!, /limit/);
+	const lost = { ...p, closed: { at: now, usd: -45, why: "" } }; // 95 lost today, one more stop is 10
+	assert.match(blocked([lost], "B", r, now)!, /daily loss/);
+	assert.equal(blocked([{ ...lost, closed: { ...lost.closed, at: now - 24 * h } }], "B", r, now), null);
+	// ten positions at the limit size cannot lose more than the daily limit at the stop
+	let ps = [] as ReturnType<typeof open>[]; const wide = { ...r, maxOpen: 10, stop: 50 };
+	for (let i = 0; i < 10; i++) if (!blocked(ps, `T${i}`, wide, now)) ps = [...ps, open({ ...t, id: `T${i}` }, q, now)];
+	assert.equal(ps.length, 4);
+});
+test("keeper closes at the stop and at the target", () => {
+	assert.equal(profit(open({ ...t, price: 9 }, q, now)), -1); // a new position is worth its sell quote, not the board price
+	const p = open(t, q, now), at = (price: number) => exit({ ...p, price }, r);
+	assert.equal(at(p.entry), null); assert.equal(at(p.entry * 0.79), "stop loss"); assert.equal(at(p.entry * 1.41), "profit target");
+	assert.ok(Math.abs(profit({ ...p, price: p.entry })) < 1e-9);
+	assert.equal(today([{ ...p, closed: { at: now, usd: 60, why: "" } }], now), 10);
+});
+test("rules stay in range", () => {
+	assert.deepEqual(clean({ size: 1e9, stop: NaN, maxOpen: -3 }), { ...r, size: 1000, maxOpen: 1 });
+});

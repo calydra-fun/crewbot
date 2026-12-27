@@ -1,0 +1,69 @@
+{
+  "name": "calydra-crew",
+  "version": "0.1.0",
+  "description": "A crew of four trading agents for Solana that runs on your computer. Live prices, paper orders.",
+  "license": "Apache-2.0",
+  "author": "Calydra <core@calydra.fun>",
+  "type": "module",
+  "main": "dist/crew.js",
+  "types": "dist/crew.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/crew.d.ts",
+      "import": "./dist/crew.js"
+    },
+    "./rules": {
+      "types": "./dist/rules.d.ts",
+      "import": "./dist/rules.js"
+    },
+    "./market": {
+      "types": "./dist/market.d.ts",
+      "import": "./dist/market.js"
+    }
+  },
+  "bin": {
+    "calydra-crew": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node src/cli.ts",
+    "dev": "vite ui",
+    "build": "tsc -p tsconfig.build.json && vite build ui",
+    "typecheck": "tsc --noEmit && tsc -p ui",
+    "test": "node --test tests/*.test.ts",
+    "prepare": "npm run build"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/calydra-fun/calydra-crew.git"
+  },
+  "homepage": "https://docs.calydra.fun",
+  "keywords": [
+    "solana",
+    "trading",
+    "ai-agents",
+    "multi-agent",
+    "paper-trading",
+    "self-hosted",
+    "calydra"
+  ],
+  "devDependencies": {
+    "@types/node": "26.1.1",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "5.9.3",
+    "vite": "8.4.6"
+  },
+  "dependencies": {
+    "@hono/node-server": "2.2.0",
+    "hono": "5.0.6"
+  }
+}
