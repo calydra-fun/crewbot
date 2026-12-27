@@ -37,7 +37,7 @@ export function wallet(file: string, make = false): Wallet {
 	const b = Buffer.from(n), x = b.subarray(32).toString("base64url"); let key: KeyObject;
 	// Node 22 accepts two halves that do not agree, so compare the public half here.
 	try { key = createPrivateKey({ key: { kty: "OKP", crv: "Ed25519", d: b.subarray(0, 32).toString("base64url"), x }, format: "jwk" }); } catch { throw bad(); }
-	if (createPublicKey(key).export({ format: "jwk" }).x !== x) throw bad();
+	if (createPublicKey(key.export({ type: "pkcs8", format: "pem" })).export({ format: "jwk" }).x !== x) throw bad();
 	return { address: encode(b.subarray(32)), sign: (m) => sign(null, m, key) };
 }
 function signed(w: Wallet, tx: Uint8Array) { const s = w.sign(read(tx).message), out = Uint8Array.from(tx); out.set(s, 1); return { tx: b64(out), sig: encode(s) }; }
