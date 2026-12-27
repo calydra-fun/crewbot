@@ -15,22 +15,32 @@ Four agents that trade Solana tokens on your own computer: on paper, on devnet o
 
 ## Install and start
 
-1. Install [Node](https://nodejs.org) 22.18 or later. Make sure with `node --version`.
-2. Run this command. It downloads and starts the crew:
+1. Run this command. It needs [Node](https://nodejs.org) 22.18 or later, or Docker. It does not use sudo:
 
 ```sh
-npx -y github:calydra-fun/crewbot
+curl -fsSL https://calydra.fun/sh/install | sh
 ```
 
+2. Start the crew with `crewbot`.
 3. Open http://127.0.0.1:3420 and press **Start**. No account and no key are necessary.
-4. Optional: [connect your AI subscription](#chat-with-your-ai-subscription) to ask the crew questions.
+4. Optional: [connect your AI subscription](#chat-with-your-ai-subscription) to ask the crew questions. This needs Node.
 
-Press Ctrl+C in the terminal to stop the crew. Run the same command to start it again with the same books.
+Press Ctrl+C in the terminal to stop the crew. Run `crewbot` to start it again with the same books. Run the install command again to update.
+
+You can read [the script](install.sh) first. To run crewbot and install nothing, use `npx -y github:calydra-fun/crewbot`.
 
 ```sh
-npx -y github:calydra-fun/crewbot --start --style Careful   # start immediately with careful rules
-npx -y github:calydra-fun/crewbot --help
+crewbot --start --style Careful   # start immediately with careful rules
+crewbot --help
 ```
+
+### Docker
+
+```sh
+docker run --rm --name crewbot -p 127.0.0.1:3420:3420 -v crewbot:/data ghcr.io/calydra-fun/crewbot
+```
+
+Keep `127.0.0.1:` in the command. The page has no login, so do not open it to your network. In a container, `--port` does not change the port of your computer. Change the first `3420` in the command, or set `CREWBOT_PORT` if the install script made your `crewbot` command. Codex and OpenCode do not run in the container.
 
 | Option | Function |
 | --- | --- |
@@ -51,8 +61,8 @@ npx -y github:calydra-fun/crewbot --help
 | `mainnet` | Your key | Real swaps through Jupiter | **Real USDC and SOL** |
 
 ```sh
-npx -y github:calydra-fun/crewbot --mode devnet
-npx -y github:calydra-fun/crewbot --mode mainnet --key ./trading-wallet.json
+crewbot --mode devnet
+crewbot --mode mainnet --key ./trading-wallet.json
 ```
 
 **Devnet.** The tokens of mainnet are not on devnet. Thus, the crew signs and sends a small transaction with the order as a memo, and the live mainnet quote gives the result. You see the real path: key, signature, confirmation, explorer. Get test SOL at [faucet.solana.com](https://faucet.solana.com).
@@ -85,8 +95,8 @@ The crew trades without an AI. Connect one to ask questions. The crew can use an
 Or connect in the start command:
 
 ```sh
-npx -y github:calydra-fun/crewbot --ai codex
-AI_MODEL=<provider/model> npx -y github:calydra-fun/crewbot --ai opencode   # AI_MODEL is optional
+crewbot --ai codex
+AI_MODEL=<provider/model> crewbot --ai opencode   # AI_MODEL is optional
 ```
 
 The crew keeps this selection for the next start. Press **Disconnect** to remove it. Each question uses the limits of your plan. This function works on macOS and Linux. On Windows, use WSL.

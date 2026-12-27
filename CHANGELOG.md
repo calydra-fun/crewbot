@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.3.0
+
+- Install with one command: `curl -fsSL https://calydra.fun/sh/install | sh`. The script does not use sudo.
+- Docker image for amd64 and arm64: `ghcr.io/calydra-fun/crewbot`.
+
 ## v0.2.1
 
 - The chat gives the exact number and the rule for each check that failed.

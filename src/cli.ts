@@ -72,7 +72,7 @@ try { if (mode !== "paper") desk = await connect(mode, wallet(key, !v.key), SOLA
 if (v.style) crew.setRules({ ...defaults, ...styles[v.style] });
 if (isApp(v.ai)) try { await crew.connect(v.ai); } catch (e) { stop((e as Error).message); }
 if (v.start) crew.start();
-serve({ fetch: app(crew).fetch, port, hostname: "127.0.0.1" }, () => {
+serve({ fetch: app(crew).fetch, port, hostname: process.env.CREWBOT_HOST ?? "127.0.0.1" }, () => {
 	console.log(`Calydra crew: http://127.0.0.1:${port}\nBooks: ${dir}\nAI: ${crew.aiName ?? "none (press Connect on the page)"}\n${desk ? `${mode === "mainnet" ? "MAINNET: real money" : "Devnet: real transactions, test SOL, no real money"}\nWallet: ${desk.address}\nKey file: ${key}. Make a copy of it. Do not show it to anybody` : "Paper mode: live prices, no wallet, no real orders"}. The crew ${crew.saved.on ? "runs" : "is stopped. Press Start on the page"}.`);
 	let last = ""; const loop = async () => { await crew.tick(); const line = `${crew.voice}: ${crew.error ?? crew.says[crew.voice]}`; if (crew.saved.on && line !== last) console.log(`${new Date().toISOString().slice(11, 19)} ${last = line}`); setTimeout(loop, 12_000); }; void loop();
 }).on("error", (e: NodeJS.ErrnoException) => stop(e.code === "EADDRINUSE" ? `Port ${port} is in use. Set --port to a different number.` : e.message));
