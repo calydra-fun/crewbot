@@ -3,10 +3,14 @@
 @font-face { font-family: Word; src: url(/fonts/climate-crisis.woff2) format("woff2"); }
 :root { --ground: #050505; --panel: #0e0e0e; --raise: #1f1f1f; --line: #1e1e1e; --ink: #f6f6f6; --mute: #949494; --btn: #8a3dff; --up: #2ed47a; --down: #ff5f7e; --scout: #fff; --skeptic: #ff8466; --trader: #b98aff; --keeper: #ffc642; color-scheme: dark; accent-color: var(--btn); }
 * { box-sizing: border-box; margin: 0; }
-/* A thin round scrollbar with no track and no arrows. Firefox does not know the first form. */
-::-webkit-scrollbar { width: 10px; height: 10px; } ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: none; }
-::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 99px; background: #333 content-box; } ::-webkit-scrollbar-thumb:hover { background-color: #666; }
-@supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: #333 transparent; } }
+/* No scrollbar line. The lower edge fades while there is more to read. Browsers without scroll timelines show no fade. */
+* { scrollbar-width: none; } ::-webkit-scrollbar { display: none; }
+@property --more { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes more { from, 92% { --more: 2.75rem; } to { --more: 0px; } }
+@supports (animation-timeline: scroll()) {
+	.log, #crew, .block { mask-image: linear-gradient(to top, transparent, #000 var(--more)); animation: more linear both; animation-timeline: scroll(self); }
+	.rooms, .quick { mask-image: linear-gradient(to left, transparent, #000 var(--more)); animation: more linear both; animation-timeline: scroll(self inline); }
+}
 html { background: var(--ground); color: var(--ink); font: 400 15px/1.4 Sans, system-ui, sans-serif; }
 .page { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100dvh; }
 h1 { font: 400 1.25rem/1 Word, sans-serif; } h2 { font: 600 .95rem/1 Display, sans-serif; }
@@ -36,7 +40,7 @@ details { border-top: 1px solid var(--line); padding: 0 .9rem; } summary { curso
 .rule input { grid-area: 1 / 2 / 3; width: 100%; min-height: 2.5rem; padding: 0 .6rem; border: 1px solid #333; border-radius: .6rem; background: var(--ground); text-align: right; }
 
 #chat { display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; }
-.rooms { display: flex; gap: .3rem; overflow-x: auto; padding: .5rem; border-bottom: 1px solid var(--line); scrollbar-width: none; }
+.rooms { display: flex; gap: .3rem; overflow-x: auto; padding: .5rem; border-bottom: 1px solid var(--line); }
 .rooms button { display: flex; align-items: center; gap: .4rem; min-height: 2.6rem; padding: 0 .8rem 0 .4rem; border-radius: 99px; color: var(--mute); font-weight: 600; } .rooms img { width: 1.9rem; height: 1.9rem; border-radius: 50%; background: var(--btn); } .rooms [aria-current=true] { background: var(--raise); color: var(--ink); }
 .log { overflow-y: auto; overflow-wrap: anywhere; overscroll-behavior: contain; padding: 1rem .9rem; display: flex; flex-direction: column; gap: .9rem; }
 .msg { display: grid; grid-template-columns: 2.3rem minmax(0, 1fr); gap: 0 .65rem; max-width: 40rem; animation: in .32s cubic-bezier(.2, .9, .3, 1); } .msg > img { width: 2.3rem; height: 2.3rem; border-radius: 50%; background: var(--btn); }
@@ -44,7 +48,7 @@ details { border-top: 1px solid var(--line); padding: 0 .9rem; } summary { curso
 .scout { color: var(--scout); } .skeptic { color: var(--skeptic); } .trader { color: var(--trader); } .keeper { color: var(--keeper); }
 @keyframes in { from { opacity: 0; transform: translateY(.6rem); } }
 .empty { margin: auto; text-align: center; color: var(--mute); max-width: 24rem; } .empty img { width: 7rem; display: block; margin: 0 auto .5rem; } .empty b { display: block; color: var(--ink); font: 600 1.3rem/1.3 Display, sans-serif; }
-.quick { display: flex; gap: .4rem; overflow-x: auto; padding: .4rem .75rem; scrollbar-width: none; } .quick .btn { min-height: 2.5rem; font-weight: 500; font-size: .9rem; }
+.quick { display: flex; gap: .4rem; overflow-x: auto; padding: .4rem .75rem; } .quick .btn { min-height: 2.5rem; font-weight: 500; font-size: .9rem; }
 .send { display: flex; gap: .5rem; padding: .3rem .75rem .75rem; } .send input { flex: 1; min-width: 0; min-height: 2.9rem; padding: 0 1.1rem; border: 1px solid #333; border-radius: 99px; background: var(--ground); font-size: 16px; } .send input::placeholder { color: var(--mute); }
 
 .case { border-top: 1px solid var(--line); padding: .7rem .9rem; } .msg .case { border: 1px solid #2c2c2c; border-radius: .9rem; margin-top: .4rem; }
