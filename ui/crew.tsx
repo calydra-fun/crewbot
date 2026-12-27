@@ -12,6 +12,7 @@ export function CrewPanel({ go }: { go: (r: Room) => void }) {
 				<button key={a} type="button" className="agent" onClick={() => go(a)}><img src={`/crew/${a}.svg`} alt="" className={(v.on && v.voice === a) || v.typing?.agent === a ? "busy" : ""} /><p><b>{names[a]}</b>{v.says[a]}</p></button>
 			))}</div></div>
 			<div className="sums">{sums.map(([k, n, c]) => <div key={k}><span>{k}</span><b className={`num ${c}`}>{n}</b></div>)}</div>
+			{v.address && <div className="wallet"><p><b>Wallet</b>{v.funds && <span className="num">{v.funds.sol.toFixed(4)} {v.mode === "devnet" ? "test SOL" : `SOL · ${usd(v.funds.usdc)} USDC`}</span>}</p><code>{v.address}</code><small>{v.mode === "devnet" ? "Get test SOL at faucet.solana.com. The transactions are real. The results come from live mainnet quotes." : "Real money. Send only what you can lose: USDC for the orders and some SOL for the fees."}</small>{v.order && <small role="status">The {v.order.side} of {v.order.symbol} is on its way.</small>}</div>}
 			<details className="rules" open={matchMedia("(min-width: 64rem)").matches}><summary>Rules</summary>
 				<div className="styles">{Object.keys(styles).map((s) => <Press key={s} run={() => send("rules", { ...defaults, ...styles[s] })}>{s}</Press>)}</div>
 				<label className="ask"><input type="checkbox" checked={v.ask} onChange={(e) => send("ask", { on: e.target.checked })} />Ask me before each order</label>

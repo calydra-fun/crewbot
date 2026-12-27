@@ -1,6 +1,6 @@
-# calydra-crew
+# crewbot
 
-Four agents that trade Solana tokens on paper, on your own computer. You set the rules. The crew does the work and shows each check.
+Four agents that trade Solana tokens on your own computer: on paper, on devnet or with real money. You set the rules. The crew does the work and shows each check.
 
 ![The page of the crew: agents and rules, chat, positions and cases](docs/screen.webp)
 
@@ -8,32 +8,61 @@ Four agents that trade Solana tokens on paper, on your own computer. You set the
 | --- | --- |
 | Scout | Finds tokens that agree with your rules. |
 | Skeptic | Does eight checks and rejects a token that fails one. |
-| Trader | Sends the paper order. It obeys the order size and the daily loss limit. |
+| Trader | Sends the order. It obeys the order size and the daily loss limit. |
 | Keeper | Closes a position at the stop loss or at the profit target. |
 
-**Paper mode only.** Prices and quotes are live. There is no wallet, no private key and no real order.
+**Paper mode is the default.** Prices and quotes are live. Paper mode has no wallet, no private key and no real order.
 
 ## Start
 
 You need Node 22.18 or later.
 
 ```sh
-npx -y github:calydra-fun/calydra-crew
+npx -y github:calydra-fun/crewbot
 ```
 
 Open http://127.0.0.1:3420 and press **Start**. No account and no key are necessary.
 
 ```sh
-npx -y github:calydra-fun/calydra-crew --start --style Careful   # start immediately with careful rules
-npx -y github:calydra-fun/calydra-crew --help
+npx -y github:calydra-fun/crewbot --start --style Careful   # start immediately with careful rules
+npx -y github:calydra-fun/crewbot --help
 ```
 
 | Option | Function |
 | --- | --- |
+| `--mode` | `paper`, `devnet` or `mainnet`. The default is `paper`. |
+| `--key` | Key file of the wallet, for `devnet` or `mainnet`. |
 | `--port` | Port of the page. The default is 3420. |
 | `--data` | Folder of the books. The default is `~/.calydra`. |
 | `--start` | Start the crew immediately. |
 | `--style` | `Careful`, `Balanced` or `Bold` rules. |
+
+## Three modes
+
+| `--mode` | Wallet | Transactions | Money |
+| --- | --- | --- | --- |
+| `paper` | None | None | None |
+| `devnet` | Test key | Real, on the Solana test network | Test SOL, no value |
+| `mainnet` | Your key | Real swaps through Jupiter | **Real USDC and SOL** |
+
+```sh
+npx -y github:calydra-fun/crewbot --mode devnet
+npx -y github:calydra-fun/crewbot --mode mainnet --key ./trading-wallet.json
+```
+
+**Devnet.** The tokens of mainnet are not on devnet. Thus, the crew signs and sends a small transaction with the order as a memo, and the live mainnet quote gives the result. You see the real path: key, signature, confirmation, explorer. Get test SOL at [faucet.solana.com](https://faucet.solana.com).
+
+**Mainnet.** The crew buys with USDC and sells for USDC. It also needs some SOL for the fees.
+
+- It starts with the `Careful` rules and asks you before each buy. You can change this on the page.
+- The stop loss and the profit target sell with no question.
+- Before it signs, it simulates the swap. It signs only if the swap has one signer, calls only Jupiter and the token account programs, and gives the result of the order.
+- It sends one order at a time and saves it first. After a restart it finds the result and does not send the order again.
+- The maximum network fee is 0.01 SOL for each swap. The maximum price change is 1% for a buy and 3% for a sale.
+
+**The key.** Use a new wallet that holds only what you can lose. `--key` reads a key file of `solana-keygen`. With no `--key`, the crew makes a new wallet in the data folder and shows its address. The key does not go to the page, the journal or the AI. Make a copy of the file: nobody can get it back for you.
+
+**Your own node.** The public Solana nodes are slow and refuse many requests. Set `SOLANA_RPC_URL` to a different node. The crew does not show this address, because it can contain a key.
 
 ## Chat with your own AI
 
@@ -78,24 +107,28 @@ The code makes each trade decision, not the AI: see [`src/rules.ts`](src/rules.t
 The books are in the data folder.
 
 - `crew.json` holds the rules, positions, cases and chat.
-- `journal.jsonl` holds one line for each decision and each close.
+- `journal.jsonl` holds one line for each decision, each order and each close.
+- `devnet/` and `mainnet/` hold the books of these modes, and `key.json` if the crew made the wallet.
 
-To delete everything, stop the crew and delete the folder.
+To delete everything, stop the crew and delete the folder. **First move your money out of the wallet:** `key.json` is in this folder.
 
 ## Safety
 
 - The page answers this computer only. It has no login, so do not put it on the internet.
 - For a crew on a server, use an SSH tunnel: `ssh -L 3420:127.0.0.1:3420 <server>`.
-- The program sends requests to `jup.ag` (tokens, prices, quotes), `rugcheck.xyz` (risk flags) and your AI service.
+- The program sends requests to `jup.ag` (tokens, prices, quotes), `rugcheck.xyz` (risk flags), your AI service, and a Solana node in devnet and mainnet mode.
 - A paper result does not include a failed transaction, a network fee or a price that moves before your order.
+- No person outside the project has audited this code. Read [`src/desk.ts`](src/desk.ts) before you use real money.
+- A stop loss is not a guarantee. The price can fall quickly, or nobody buys the token.
+- The crew sells only while the program runs. If you stop it, nobody watches your positions.
 - New tokens can go to zero in minutes. This is not financial advice.
 
 ## Use it in code
 
 ```ts
-import { Crew } from "calydra-crew";
-import { scout, skeptic } from "calydra-crew/rules";
-import { solana, type Market } from "calydra-crew/market";
+import { Crew } from "crewbot";
+import { scout, skeptic } from "crewbot/rules";
+import { solana, type Market } from "crewbot/market";
 ```
 
 `Market` is one small interface. Write your own to use a different data source.

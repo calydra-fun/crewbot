@@ -71,3 +71,5 @@ details { border-top: 1px solid var(--line); padding: 0 .9rem; } summary { curso
 	.block h2 { position: sticky; top: 0; background: var(--panel); } .btn { min-height: 2.4rem; } .send input { font-size: 1rem; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
+.tag.devnet { background: #12301f; color: var(--up); } .tag.mainnet { background: var(--keeper); color: #050505; font-weight: 700; } .sent { color: var(--keeper); } .failed { color: var(--down); }
+.wallet { display: grid; gap: .35rem; margin: .2rem .9rem .9rem; padding: .75rem .9rem; border-radius: 1rem; background: var(--raise); } .wallet p { display: flex; justify-content: space-between; gap: .6rem; } .wallet code { font-size: .8rem; overflow-wrap: anywhere; user-select: all; } .wallet small { color: var(--mute); }

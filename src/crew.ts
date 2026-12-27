@@ -2,34 +2,43 @@ import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } fr
 import { join } from "node:path";
 import { complete, Refused } from "./ai.ts";
 import { MINT, type Action, type Agent, type Room, type Turn } from "./chat.ts";
+import type { Desk, Fill, Order, Sent } from "./desk.ts";
 import type { Market } from "./market.ts";
-import { blocked, clean, defaults, exit, open, profit, room as left, scout, skeptic, today, usd, value, type Check, type Facts, type Position, type Rules, type Token } from "./rules.ts";
+import { blocked, clean, defaults, exit, open, profit, room as left, scout, skeptic, styles, today, usd, value, type Check, type Facts, type Position, type Rules, type Token } from "./rules.ts";
 
-export type Case = { id: string; at: number; mint: string; symbol: string; name: string; reasons: string[]; checks: Check[]; mcap: number; state: "rejected" | "waiting" | "bought" | "held" | "declined"; note: string };
+export type Case = { id: string; at: number; mint: string; symbol: string; name: string; reasons: string[]; checks: Check[]; mcap: number; state: "rejected" | "waiting" | "sent" | "bought" | "failed" | "held" | "declined"; note: string };
 export type Msg = { id: string; at: number; room: Room; who: "you" | "app" | Agent; text: string; case?: string };
-export type Saved = { rules: Rules; on: boolean; ask: boolean; cases: Case[]; positions: Position[]; chat: Msg[] };
+type Job = { buy: Position; case: string } | { sell: string; why: string };
+/** `owner` names the wallet of the books. `order` is on its way to the network. */
+export type Saved = { rules: Rules; on: boolean; ask: boolean; cases: Case[]; positions: Position[]; chat: Msg[]; owner: string; order: (Sent & { job: Job }) | null };
 /** Any address that accepts the chat completions format with tools. */
 export type Ai = { url: string; model: string; key?: string };
 
 const id = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+export const BY_YOU = "you closed it";
 const failed = (c: Check[]) => c.filter((x) => !x.ok).map((x) => x.name.toLowerCase()).join(", ");
 const text = (e: unknown) => (e instanceof Error ? e.message : "The request failed.");
 
-/** The crew: it reads the market, applies the rules and writes the books. Paper only: there is no wallet and no code that signs. */
+/** The crew: it reads the market, applies the rules and writes the books. With no `Desk` it works on paper: no wallet and no transaction. */
 export class Crew {
-	saved: Saved = { rules: defaults, on: false, ask: false, cases: [], positions: [], chat: [] };
-	says: Record<Agent, string> = { scout: "I look for tokens.", skeptic: "I look for problems.", trader: "I send paper orders.", keeper: "I watch the exits." };
+	saved: Saved = { rules: defaults, on: false, ask: false, cases: [], positions: [], chat: [], owner: "paper", order: null };
+	funds: Awaited<ReturnType<Desk["funds"]>> | null = null;
+	says: Record<Agent, string> = { scout: "I look for tokens.", skeptic: "I look for problems.", trader: "I send the orders.", keeper: "I watch the exits." };
 	voice: Agent = "scout"; error: string | null = null; typing: { room: Room; agent: Agent } | null = null; board: Token[] = [];
-	private market: Market; private dir: string; private ai: Ai | null; private working = false; private closing = new Set<string>(); private quoted = new Map<string, number>();
+	private market: Market; private dir: string; private ai: Ai | null; private desk: Desk | null; private sending = false; private counted = 0; private working = false; private closing = new Set<string>(); private quoted = new Map<string, number>();
 
-	constructor(market: Market, dir: string, ai: Ai | null = null) {
-		this.market = market; this.dir = dir; this.ai = ai; mkdirSync(dir, { recursive: true, mode: 0o700 });
+	constructor(market: Market, dir: string, ai: Ai | null = null, desk: Desk | null = null) {
+		this.market = market; this.dir = dir; this.ai = ai; this.desk = desk; const owner = desk ? `${desk.mode} ${desk.address}` : "paper"; mkdirSync(dir, { recursive: true, mode: 0o700 });
 		let old: string | null = null; try { old = readFileSync(this.file, "utf8"); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
 		// A damaged file stops the start. A silent new start would write over your books.
 		if (old !== null) try { const d = JSON.parse(old) as Partial<Saved>; this.saved = { ...this.saved, ...d, rules: clean(d.rules ?? {}) }; } catch { throw new Error(`${this.file} is damaged. Repair it, or move it to a different folder.`); }
+		else if (this.mode === "mainnet") this.saved = { ...this.saved, rules: clean({ ...defaults, ...styles.Careful }), ask: true };
+		if (old !== null && this.saved.owner !== owner) throw new Error(`The books in ${dir} belong to: ${this.saved.owner}. Now you use: ${owner}. Use --data with a different folder.`);
+		this.saved.owner = owner;
 	}
 	get file() { return join(this.dir, "crew.json"); }
 	get hasAi() { return !!this.ai; }
+	get mode() { return this.desk?.mode ?? "paper"; }
 
 	private set(p: Partial<Saved>) {
 		this.saved = { ...this.saved, ...p }; const tmp = `${this.file}.tmp`;
@@ -61,15 +70,44 @@ export class Crew {
 			const why = blocked(positions, t.id, rules, at);
 			if (why) { c.state = "held"; c.note = why; this.say("trader", `No order for ${t.symbol}. ${why}`); }
 			else if (manual || this.saved.ask) { c.state = "waiting"; c.note = "The Trader waits for your answer."; this.say("trader", `Can I buy ${usd(rules.size)} of ${t.symbol}?`); }
-			else this.buy(c, f);
+			else { c.state = "sent"; c.note = "The order is on its way."; }
 		}
-		this.set({ cases: [c, ...this.saved.cases].slice(0, 200) }); this.log("case", { case: c });
-		if (room || c.state === "waiting" || c.state === "bought") this.post({ room: room ?? "crew", case: c.id, who: bad.length ? "skeptic" : "trader", text: bad.length ? `No to ${t.symbol}. ${bad.length} of ${checks.length} checks failed.` : c.state === "waiting" ? `${t.symbol} passed ${checks.length} checks. Do you want a paper buy of ${usd(rules.size)}?` : c.state === "held" ? `${t.symbol} passed, but I send no order. ${c.note}` : `I sent a paper buy of ${usd(f.quote!.usd)}.` });
+		this.set({ cases: [c, ...this.saved.cases].slice(0, 200) });
+		if (c.state === "sent") { await this.buy(c.id, f, () => this.saved.on); Object.assign(c, this.saved.cases.find((x) => x.id === c.id)); }
+		this.log("case", { case: c });
+		if (room || c.state !== "rejected" && c.state !== "held") this.post({ room: room ?? "crew", case: c.id, who: bad.length ? "skeptic" : "trader", text: bad.length ? `No to ${t.symbol}. ${bad.length} of ${checks.length} checks failed.` : c.state === "waiting" ? `${t.symbol} passed ${checks.length} checks. Do you want ${this.kind} of ${usd(rules.size)}?` : c.state === "held" ? `${t.symbol} passed, but I send no order. ${c.note}` : `${t.symbol} passed. ${c.note}` });
 		return c;
 	}
-	private buy(c: Case, f: Facts) {
-		const p = open(f.token, f.quote!, Date.now()); this.set({ positions: [p, ...this.saved.positions] }); this.log("buy", { position: p });
-		c.state = "bought"; c.note = `Paper order: ${usd(f.quote!.usd)} at ${usd(f.token.mcap)} market cap.`; this.say("trader", `Paper buy: ${usd(f.quote!.usd)} of ${c.symbol}.`);
+	private get kind() { return { paper: "a paper buy", devnet: "a devnet buy with no real money", mainnet: "a real buy" }[this.mode]; }
+	private async buy(key: string, f: Facts, go = () => true) {
+		const p = open(f.token, f.quote!, Date.now());
+		try { await this.trade({ side: "buy", mint: p.mint, symbol: p.symbol, usd: p.usd, raw: p.raw }, { buy: p, case: key }, go); }
+		catch (e) { if (!this.saved.order) this.edit(key, { state: "failed", note: text(e) }); this.say("trader", `${p.symbol}: ${text(e)}`); }
+	}
+	/** One order at a time. A signed order goes to the disk first, so a restart cannot send a second one. */
+	private async trade(o: Order, job: Job, go = () => true) {
+		if (!this.desk) return this.settle(job, o);
+		if (this.sending || this.saved.order) throw new Error("An order is on its way. Wait for it."); this.sending = true;
+		try {
+			const sent = await this.desk.make(o); if (!go()) throw new Error("You stopped the crew. No order.");
+			this.set({ order: { ...sent, job } }); this.log("send", { side: o.side, mint: o.mint, usd: o.usd, sig: sent.sig }); this.settle(job, await this.desk.finish(sent), sent.sig);
+		} finally { this.sending = false; }
+	}
+	/** An order from before a restart or a lost connection: find its result. */
+	private async resume() {
+		const s = this.saved.order; if (!s || !this.desk || this.sending) return; this.sending = true;
+		try { this.settle(s.job, await this.desk.finish(s), s.sig); } finally { this.sending = false; }
+	}
+	private settle(job: Job, fill: Fill | null, sig?: string) {
+		const lost = "The network did not take the order. No token moved."; this.counted = 0;
+		if ("buy" in job) {
+			if (!fill) { this.set({ order: null }); this.edit(job.case, { state: "failed", note: lost }); this.log("failed", { sig }); return this.say("trader", lost); }
+			const q = job.buy, tokens = (q.tokens * Number(fill.raw)) / Number(q.raw), p: Position = { ...q, usd: fill.usd, raw: fill.raw, tokens, entry: fill.usd / tokens, ...(sig && { sig }) }, note = `${this.desk ? "Order" : "Paper order"}: ${usd(p.usd)} of ${p.symbol}.`;
+			this.set({ order: null, positions: [p, ...this.saved.positions], cases: this.saved.cases.map((c) => (c.id === job.case ? { ...c, state: "bought", note } : c)) }); this.log("buy", { position: p }); return this.say("trader", note);
+		}
+		const p = this.saved.positions.find((x) => x.id === job.sell); if (!fill || !p) { this.set({ order: null }); this.log("failed", { sig }); return this.say("keeper", lost); }
+		const closed = { at: Date.now(), usd: fill.usd, why: job.why, ...(sig && { sig }) }; this.set({ order: null, positions: this.saved.positions.map((x) => (x.id === p.id ? { ...x, closed } : x)) }); this.log("sell", { position: p.id, closed });
+		const line = `Closed ${p.symbol}: ${job.why}. ${closed.usd >= p.usd ? "Profit" : "Loss"} ${usd(Math.abs(closed.usd - p.usd))}.`; this.say("keeper", line); this.post({ room: "crew", who: "keeper", text: line });
 	}
 	async check(mint: string, room?: Room): Promise<Case> {
 		const [t] = await this.market.tokens([mint]); if (!t) throw new Error("Jupiter does not list this token.");
@@ -80,17 +118,21 @@ export class Crew {
 		const c = this.saved.cases.find((x) => x.id === key); if (c?.state !== "waiting") throw new Error("This order does not wait for an answer.");
 		const f = await this.market.facts(c.mint, this.saved.rules.size), cur = this.saved.cases.find((x) => x.id === key); if (cur?.state !== "waiting") return;
 		const checks = skeptic(f, this.saved.rules), why = blocked(this.saved.positions, c.mint, this.saved.rules, Date.now()), n: Case = { ...cur, checks };
-		if (checks.some((x) => !x.ok)) { n.state = "rejected"; n.note = `Failed the second check: ${failed(checks)}.`; } else if (why) { n.state = "held"; n.note = why; } else this.buy(n, f);
-		this.edit(key, n); this.log("answer", { case: n });
+		if (checks.some((x) => !x.ok)) { n.state = "rejected"; n.note = `Failed the second check: ${failed(checks)}.`; } else if (why) { n.state = "held"; n.note = why; } else { n.state = "sent"; n.note = "The order is on its way."; }
+		this.edit(key, n); if (n.state === "sent") await this.buy(key, f); this.log("answer", { case: this.saved.cases.find((x) => x.id === key) });
 	}
 	decline(key: string) { if (this.saved.cases.find((x) => x.id === key)?.state === "waiting") { this.edit(key, { state: "declined", note: "You said no." }); this.log("answer", { case: key, state: "declined" }); } }
 
 	async close(key: string, why: string) {
 		const p = this.saved.positions.find((x) => x.id === key); if (!p || p.closed || this.closing.has(key)) return; this.closing.add(key);
 		try {
-			const closed = { at: Date.now(), usd: await this.market.sell(p.mint, p.raw), why };
-			this.set({ positions: this.saved.positions.map((x) => (x.id === key ? { ...x, closed } : x)) }); this.log("sell", { position: key, closed });
-			const line = `Closed ${p.symbol}: ${why}. ${closed.usd >= p.usd ? "Profit" : "Loss"} ${usd(Math.abs(closed.usd - p.usd))}.`; this.say("keeper", line); this.post({ room: "crew", who: "keeper", text: line });
+			let raw = p.raw;
+			if (this.desk) {
+				const held = await this.desk.held(p.mint);
+				if (!held) { if (why !== BY_YOU) throw new Error(`The wallet does not hold ${p.symbol}. Close it on the page.`); return this.settle({ sell: key, why: "the tokens are not in the wallet" }, { usd: 0, raw: "0" }); }
+				if (held < BigInt(raw)) raw = String(held);
+			}
+			await this.trade({ side: "sell", mint: p.mint, symbol: p.symbol, usd: await this.market.sell(p.mint, raw), raw }, { sell: key, why });
 		} finally { this.closing.delete(key); }
 	}
 
@@ -98,9 +140,11 @@ export class Crew {
 	async tick() {
 		if (this.working) return; this.working = true;
 		try {
+			await this.resume(); if (this.desk && Date.now() - this.counted > 60_000) { this.funds = await this.desk.funds(); this.counted = Date.now(); }
 			this.board = await this.market.board(); this.error = null; await this.marks();
 			if (!this.saved.on) return;
-			for (const p of this.saved.positions) { const why = !p.closed && exit(p, this.saved.rules); if (why && this.saved.on) await this.close(p.id, why).catch(() => this.say("keeper", `I cannot sell ${p.symbol} now. I try again.`)); }
+			for (const p of this.saved.positions) { const why = !p.closed && exit(p, this.saved.rules); if (why && this.saved.on) await this.close(p.id, why).catch((e) => this.say("keeper", `I cannot sell ${p.symbol} now. ${text(e)}`)); }
+			if (this.sending || this.saved.order) return;
 			const now = Date.now(), full = blocked(this.saved.positions, "", this.saved.rules, now); if (full) return this.say("scout", `I wait. ${full}`);
 			const seen = new Set(this.saved.cases.filter((c) => now - c.at < 6 * 36e5).map((c) => c.mint)), best = this.matches(now).filter((x) => !seen.has(x.t.id))[0];
 			if (!best) return this.say("scout", `I looked at ${this.board.length} tokens. No new match.`);
@@ -122,14 +166,14 @@ export class Crew {
 	private snapshot() {
 		const { on, ask, rules, positions, cases } = this.saved, now = Date.now(), short = (t: Token) => ({ a: t.id, sym: t.symbol, mcap: Math.round(t.mcap), liq: Math.round(t.liq), holders: t.holders, ageH: Math.round((now - t.created) / 36e4) / 10, ch1h: Math.round(t.ch1h * 10) / 10, vol1h: Math.round(t.vol1h), net1h: t.net1h });
 		return JSON.stringify({
-			crewRuns: on, askFirst: ask, rules, todayUsd: +today(positions, now).toFixed(2), roomTodayUsd: +left(positions, rules, now).toFixed(2),
+			mode: this.mode, crewRuns: on, askFirst: ask, rules, todayUsd: +today(positions, now).toFixed(2), roomTodayUsd: +left(positions, rules, now).toFixed(2),
 			open: positions.filter((p) => !p.closed).map((p) => ({ a: p.mint, sym: p.symbol, paid: p.usd, now: +value(p).toFixed(2) })), closed: positions.filter((p) => p.closed).slice(0, 8).map((p) => ({ sym: p.symbol, result: +profit(p).toFixed(2), why: p.closed!.why })),
 			cases: cases.slice(0, 12).map((c) => ({ a: c.mint, sym: c.symbol, state: c.state, note: c.note.slice(0, 120) })),
 			match: this.matches(now).slice(0, 8).map((x) => short(x.t)), trending: [...this.board].sort((a, b) => b.vol1h - a.vol1h).slice(0, 12).map(short),
 		}).slice(0, 12_000);
 	}
 	private async act(a: Action, room: Room): Promise<string> {
-		if (a.do === "start") { this.start(); return "The crew runs."; }
+		if (a.do === "start") { if (this.mode === "mainnet") return "Not done. The crew uses real money, so only the user can press Start."; this.start(); return "The crew runs."; }
 		if (a.do === "stop") { this.stop(); return "The crew stopped. Waiting orders are declined."; }
 		if (a.do === "look") { const f = await this.market.facts(a.token!, this.saved.rules.size), t = f.token; return JSON.stringify({ token: t.symbol, mcap: t.mcap, liq: t.liq, holders: t.holders, ch1h: t.ch1h, ch24h: t.ch24h, vol1h: t.vol1h, checks: skeptic(f, this.saved.rules).map((c) => `${c.name}: ${c.value} (${c.ok ? "ok" : `fails, rule ${c.limit}`})`) }); }
 		const c = await this.check(a.token!, room);
@@ -157,7 +201,7 @@ export class Crew {
 	}
 	/** All that the page shows. */
 	view() {
-		const { positions, rules, ...s } = this.saved, now = Date.now(), sum = (ps: Position[]) => ps.reduce((a, p) => a + profit(p), 0);
-		return { ...s, rules, positions: positions.slice(0, 100).map((p) => ({ ...p, worth: value(p), result: profit(p) })), total: sum(positions), today: today(positions, now), room: left(positions, rules, now), says: this.says, voice: this.voice, error: this.error, typing: this.typing, looked: this.board.length, ai: this.hasAi };
+		const { positions, rules, order, owner: _, ...s } = this.saved, now = Date.now(), sum = (ps: Position[]) => ps.reduce((a, p) => a + profit(p), 0);
+		return { ...s, rules, positions: positions.slice(0, 100).map((p) => ({ ...p, worth: value(p), result: profit(p) })), total: sum(positions), today: today(positions, now), room: left(positions, rules, now), says: this.says, voice: this.voice, error: this.error, typing: this.typing, looked: this.board.length, ai: this.hasAi, mode: this.mode, address: this.desk?.address ?? null, funds: this.funds, order: order && { side: order.side, symbol: order.symbol, sig: order.sig } };
 	}
 }

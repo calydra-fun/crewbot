@@ -4,7 +4,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { secureHeaders } from "hono/secure-headers";
 import { agents, MINT, type Room } from "./chat.ts";
-import type { Crew } from "./crew.ts";
+import { BY_YOU, type Crew } from "./crew.ts";
 import type { Rules } from "./rules.ts";
 
 type Body = Record<string, unknown>;
@@ -34,7 +34,7 @@ export function app(crew: Crew) {
 	post("ask", (d) => crew.setAsk(d.on === true));
 	post("approve", (d) => crew.approve(String(d.id)));
 	post("decline", (d) => crew.decline(String(d.id)));
-	post("close", (d) => crew.close(String(d.id), "you closed it"));
+	post("close", (d) => crew.close(String(d.id), BY_YOU));
 	post("check", (d) => { if (!MINT.test(String(d.mint))) throw new Error("Use a Solana token address."); return crew.check(String(d.mint)); });
 	post("clear", () => crew.clearChat());
 	// The answer can take a minute. The page sees it in the next view.

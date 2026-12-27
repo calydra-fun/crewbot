@@ -10,7 +10,7 @@ export type Quote = { usd: number; raw: string; tokens: number; back: number };
 export type Facts = { token: Token; risks: Risk[] | null; rugged: boolean; quote: Quote | null };
 export type Rules = { size: number; maxLoss: number; maxOpen: number; minLiq: number; minHolders: number; maxTop: number; maxDev: number; maxExit: number; minAge: number; maxAge: number; stop: number; target: number };
 export type Check = { name: string; ok: boolean; value: string; limit: string };
-export type Position = { id: string; mint: string; symbol: string; at: number; usd: number; raw: string; tokens: number; entry: number; price: number; closed?: { at: number; usd: number; why: string } };
+export type Position = { id: string; mint: string; symbol: string; at: number; usd: number; raw: string; tokens: number; entry: number; price: number; sig?: string; closed?: { at: number; usd: number; why: string; sig?: string } };
 
 export const defaults: Rules = { size: 50, maxLoss: 100, maxOpen: 4, minLiq: 15_000, minHolders: 300, maxTop: 35, maxDev: 5, maxExit: 5, minAge: 1, maxAge: 30, stop: 20, target: 40 };
 export const styles: Record<string, Partial<Rules>> = {

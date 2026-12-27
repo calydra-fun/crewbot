@@ -2,7 +2,8 @@
 
 ## v0.1.0
 
-- Four agents: the Scout finds tokens, the Skeptic does eight checks, the Trader sends paper orders, the Keeper closes them.
+- Four agents: the Scout finds tokens, the Skeptic does eight checks, the Trader sends the orders, the Keeper closes them.
+- Three modes: paper, devnet with test SOL, and mainnet with real swaps through Jupiter.
 - Live Solana prices, quotes and risk flags. No key is necessary.
 - A web page on your computer (React, with a Hono API): crew, chat, books, cases and rules.
 - Chat with your own AI through any address that accepts the chat completions format.

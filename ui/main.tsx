@@ -14,7 +14,7 @@ function App() {
 	const wait = v?.cases.filter((c) => c.state === "waiting").length ?? 0; useEffect(() => { document.title = `${wait ? `(${wait}) ` : ""}Calydra crew`; }, [wait]);
 	return (
 		<div className="page" data-tab={tab}>
-			<header><img src="/logo-white.svg" alt="" width="36" height="36" /><h1>calydra</h1><span className="tag">Paper</span><p className="error" role="alert">{error}</p>{v && <Press cls={v.on ? "" : "main"} run={() => send(v.on ? "stop" : "start")}>{v.on ? "Stop" : "Start"}</Press>}</header>
+			<header><img src="/logo-white.svg" alt="" width="36" height="36" /><h1>calydra</h1><span className={`tag ${v?.mode ?? ""}`}>{{ paper: "Paper", devnet: "Devnet", mainnet: "Mainnet" }[v?.mode ?? "paper"]}</span><p className="error" role="alert">{error}</p>{v && <Press cls={v.on ? "" : "main"} run={() => send(v.on ? "stop" : "start")}>{v.on ? "Stop" : "Start"}</Press>}</header>
 			{v ? <Api value={{ v, send }}><main>
 				<CrewPanel go={go} />
 				<Chat room={room} go={go} shown={tab === "Chat"} />

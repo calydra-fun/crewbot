@@ -61,7 +61,7 @@ test("the page answers this computer only", async () => {
 		assert.equal((await call("GET", "/", {})).status, 200); assert.equal((await call("GET", "/api/view", {})).status, 200);
 		assert.equal((await call("GET", "/api/view", { host: "evil.example" })).status, 403);
 		assert.equal((await call("POST", "/api/start", {})).status, 403); assert.equal((await call("POST", "/api/start", { origin: "https://evil.example" })).status, 403); assert.equal(c.saved.on, false);
-		for (const p of ["/../package.json", "/%2e%2e/package.json", "/..%2fcli.js", "/api/constructor", "/server.js"]) { const r = await call("GET", p, {}); assert.ok([400, 404].includes(r.status), p); assert.doesNotMatch(r.text, /calydra-crew|import /, p); }
+		for (const p of ["/../package.json", "/%2e%2e/package.json", "/..%2fcli.js", "/api/constructor", "/server.js"]) { const r = await call("GET", p, {}); assert.ok([400, 404].includes(r.status), p); assert.doesNotMatch(r.text, /crewbot|import /, p); }
 		const mine = { origin: `http://${own}` };
 		assert.equal((await call("POST", "/api/rules", mine, '{"size":1e9,"x":1}')).status, 200); assert.equal(c.saved.rules.size, 1000); assert.ok(!("x" in c.saved.rules));
 		assert.equal((await call("POST", "/api/rules", mine, "[]")).status, 400); assert.equal((await call("POST", "/api/check", mine, '{"mint":"../x"}')).status, 400);

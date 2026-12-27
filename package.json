@@ -1,7 +1,7 @@
 {
-  "name": "calydra-crew",
+  "name": "crewbot",
   "version": "0.1.0",
-  "description": "A crew of four trading agents for Solana that runs on your computer. Live prices, paper orders.",
+  "description": "A crew of four trading agents for Solana that runs on your computer. Paper, devnet and mainnet.",
   "license": "Apache-2.0",
   "author": "Calydra <core@calydra.fun>",
   "type": "module",
@@ -16,13 +16,17 @@
       "types": "./dist/rules.d.ts",
       "import": "./dist/rules.js"
     },
+    "./desk": {
+      "types": "./dist/desk.d.ts",
+      "import": "./dist/desk.js"
+    },
     "./market": {
       "types": "./dist/market.d.ts",
       "import": "./dist/market.js"
     }
   },
   "bin": {
-    "calydra-crew": "dist/cli.js"
+    "crewbot": "dist/cli.js"
   },
   "files": [
     "dist"
@@ -40,7 +44,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/calydra-fun/calydra-crew.git"
+    "url": "git+https://github.com/calydra-fun/crewbot.git"
   },
   "homepage": "https://docs.calydra.fun",
   "keywords": [
