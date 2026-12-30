@@ -6,6 +6,7 @@ import { secureHeaders } from "hono/secure-headers";
 import { agents, MINT, type Room } from "./chat.ts";
 import { BY_YOU, type Crew } from "./crew.ts";
 import { isApp } from "./local.ts";
+import { mcp } from "./mcp.ts";
 import type { Rules } from "./rules.ts";
 
 type Body = Record<string, unknown>;
@@ -19,12 +20,17 @@ export function app(crew: Crew) {
 	a.use(async (c, next) => {
 		const host = c.req.header("host") ?? "";
 		if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)) return c.json({ error: "Open the page at http://127.0.0.1." }, 403);
-		if (c.req.method !== "GET" && c.req.header("origin") !== `http://${host}`) return c.json({ error: "Use the page of the crew." }, 403);
+		// An AI program sends no Origin. A website always does, and /mcp only reads.
+		const from = c.req.header("origin"); if (c.req.method !== "GET" && from !== `http://${host}` && !(c.req.path === "/mcp" && from === undefined)) return c.json({ error: "Use the page of the crew." }, 403);
 		c.header("cache-control", "no-store"); await next();
 	});
 	a.get("/api/view", (c) => c.json(crew.view()));
 
-	const post = (path: string, run: (d: Body) => unknown) => a.post(`/api/${path}`, bodyLimit({ maxSize: 20_000, onError: (c) => c.json({ error: "The request is too large." }, 413) }), async (c) => {
+	const small = bodyLimit({ maxSize: 20_000, onError: (c) => c.json({ error: "The request is too large." }, 413) });
+	a.get("/mcp", (c) => c.text("This is an MCP server. Add this address to your AI app.", 405, { allow: "POST" }));
+	a.post("/mcp", small, async (c) => { const r = await mcp(await c.req.json().catch(() => null), crew); return r ? c.json(r) : c.body(null, 202); });
+
+	const post = (path: string, run: (d: Body) => unknown) => a.post(`/api/${path}`, small, async (c) => {
 		const text = await c.req.text(); let d: unknown = null; try { d = JSON.parse(text || "{}"); } catch { /* The next line answers. */ }
 		if (!d || typeof d !== "object" || Array.isArray(d)) throw new Error("Send a JSON object.");
 		await run(d as Body); return c.json(crew.view());

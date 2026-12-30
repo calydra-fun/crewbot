@@ -5,13 +5,13 @@ import { MINT, type Action, type Agent, type Room, type Turn } from "./chat.ts";
 import type { Desk, Fill, Order, Sent } from "./desk.ts";
 import { apps, ask, isApp, ready, type App } from "./local.ts";
 import type { Market } from "./market.ts";
-import { blocked, clean, defaults, exit, mark, moved, open, profit, room as left, scout, skeptic, styles, today, usd, value, type Check, type Facts, type Position, type Rules, type Token } from "./rules.ts";
+import { blocked, clean, day, defaults, exit, mark, moved, open, profit, reportLine, room as left, scout, skeptic, styles, today, usd, value, type Check, type Facts, type Position, type Rules, type Token } from "./rules.ts";
 
 export type Case = { id: string; at: number; mint: string; symbol: string; name: string; reasons: string[]; checks: Check[]; mcap: number; state: "rejected" | "waiting" | "sent" | "bought" | "failed" | "held" | "declined"; note: string };
 export type Msg = { id: string; at: number; room: Room; who: "you" | "app" | Agent; text: string; case?: string };
 type Job = { buy: Position; case: string } | { sell: string; why: string };
 /** `owner` names the wallet of the books. `order` is on its way to the network. */
-export type Saved = { rules: Rules; on: boolean; ask: boolean; cases: Case[]; positions: Position[]; chat: Msg[]; owner: string; order: (Sent & { job: Job }) | null; ai: App | null };
+export type Saved = { rules: Rules; on: boolean; ask: boolean; cases: Case[]; positions: Position[]; chat: Msg[]; owner: string; order: (Sent & { job: Job }) | null; ai: App | null; /** The last UTC day with a report. */ told: string };
 /** Any address that accepts the chat completions format with tools, or an AI program on this computer. */
 export type Ai = { url: string; model: string; key?: string } | { app: App; model?: string };
 
@@ -22,7 +22,7 @@ const text = (e: unknown) => (e instanceof Error ? e.message : "The request fail
 
 /** The crew: it reads the market, applies the rules and writes the books. With no `Desk` it works on paper: no wallet and no transaction. */
 export class Crew {
-	saved: Saved = { rules: defaults, on: false, ask: false, cases: [], positions: [], chat: [], owner: "paper", order: null, ai: null };
+	saved: Saved = { rules: defaults, on: false, ask: false, cases: [], positions: [], chat: [], owner: "paper", order: null, ai: null, told: "" };
 	funds: Awaited<ReturnType<Desk["funds"]>> | null = null;
 	says: Record<Agent, string> = { scout: "I look for tokens.", skeptic: "I look for problems.", trader: "I send the orders.", keeper: "I watch the exits." };
 	voice: Agent = "scout"; error: string | null = null; typing: { room: Room; agent: Agent } | null = null; /** An order that waits, a buy, a close, or a sell that fails. */ notify: (line: string) => void = () => {}; board: Token[] = [];
@@ -146,7 +146,7 @@ export class Crew {
 		if (this.working) return; this.working = true;
 		try {
 			await this.resume(); if (this.desk && Date.now() - this.counted > 60_000) { this.funds = await this.desk.funds(); this.counted = Date.now(); }
-			this.board = await this.market.board(); this.error = null; await this.marks();
+			this.board = await this.market.board(); this.error = null; await this.marks(); this.tell(day(Date.now() - 864e5));
 			if (!this.saved.on) return;
 			for (const p of this.saved.positions) { const why = !p.closed && exit(p, this.saved.rules, Date.now()); if (why && this.saved.on) await this.close(p.id, why).catch((e) => { const line = `I cannot sell ${p.symbol} now. ${text(e)}`; if (this.says.keeper !== line) this.notify(line); this.say("keeper", line); }); }
 			if (this.sending || this.saved.order) return;
@@ -156,6 +156,13 @@ export class Crew {
 			this.say("scout", `Look at ${best.t.symbol}. ${best.s.reasons[0]}.`); await this.run(best.t, best.s.reasons, false);
 		} catch (e) { this.error = text(e); } finally { this.working = false; }
 	}
+	/** The Keeper reports each UTC day one time, also after a restart. */
+	private tell(on: string) {
+		if (this.saved.told >= on) return; const line = reportLine(this.saved.positions, on); this.set({ told: on });
+		if (line) { this.log("report", { day: on, line }); this.post({ room: "crew", who: "keeper", text: line }); this.notify(line); }
+	}
+	/** The checks of one token. It makes no case. */
+	async look(mint: string) { const f = await this.market.facts(mint, this.saved.rules.size); return { token: f.token, checks: skeptic(f, this.saved.rules) }; }
 	matches(now: number) {
 		return [...new Map(this.board.map((t) => [t.id, t])).values()].flatMap((t) => { const s = scout(t, this.saved.rules, now); return s ? [{ t, s }] : []; }).sort((a, b) => b.s.score - a.s.score);
 	}
@@ -180,7 +187,7 @@ export class Crew {
 	private async act(a: Action, room: Room): Promise<string> {
 		if (a.do === "start") { if (this.mode === "mainnet") return "Not done. The crew uses real money, so only the user can press Start."; this.start(); return "The crew runs."; }
 		if (a.do === "stop") { this.stop(); return "The crew stopped. Waiting orders are declined."; }
-		if (a.do === "look") { const f = await this.market.facts(a.token!, this.saved.rules.size), t = f.token; return JSON.stringify({ token: t.symbol, mcap: t.mcap, liq: t.liq, holders: t.holders, ch1h: t.ch1h, ch24h: t.ch24h, vol1h: t.vol1h, checks: skeptic(f, this.saved.rules).map((c) => `${c.name}: ${c.value} (${c.ok ? "ok" : `fails, rule ${c.limit}`})`) }); }
+		if (a.do === "look") { const { token: t, checks } = await this.look(a.token!); return JSON.stringify({ token: t.symbol, mcap: t.mcap, liq: t.liq, holders: t.holders, ch1h: t.ch1h, ch24h: t.ch24h, vol1h: t.vol1h, checks: checks.map((c) => `${c.name}: ${c.value} (${c.ok ? "ok" : `fails, rule ${c.limit}`})`) }); }
 		const c = await this.check(a.token!, room);
 		return `Check of ${c.symbol}: ${c.state}. ${c.note} ${c.checks.map((x) => `${x.name}: ${x.value} (${x.ok ? "ok" : `fails, rule ${x.limit}`})`).join("; ")}. The user sees this result as a card.`;
 	}

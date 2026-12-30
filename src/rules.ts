@@ -68,11 +68,24 @@ export function skeptic(f: Facts, r: Rules): Check[] {
 	];
 }
 
-const day = (n: number) => new Date(n).toISOString().slice(0, 10);
+export const day = (n: number) => new Date(n).toISOString().slice(0, 10);
 export const value = (p: Position) => p.closed ? p.closed.usd : p.tokens * p.price;
 export const profit = (p: Position) => value(p) - p.usd;
 /** Closed results of today (UTC) plus the open result now. */
 export const today = (ps: Position[], now: number) => ps.filter((p) => !p.closed || day(p.closed.at) === day(now)).reduce((s, p) => s + profit(p), 0);
+
+/** One UTC day: the closed trades from best to worst and the result of each type of exit. */
+export function report(ps: Position[], on: string) {
+	const done = ps.filter((p) => p.closed && day(p.closed.at) === on).sort((a, b) => profit(b) - profit(a)), why = new Map<string, { sum: number; n: number }>();
+	for (const p of done) { const k = p.closed!.why, w = why.get(k) ?? { sum: 0, n: 0 }; why.set(k, { sum: w.sum + profit(p), n: w.n + 1 }); }
+	return { day: on, done, sum: done.reduce((s, p) => s + profit(p), 0), wins: done.filter((p) => profit(p) > 0).length, why: [...why].map(([name, w]) => ({ name, ...w })).sort((a, b) => b.sum - a.sum) };
+}
+/** The report as one message, or null for a day with no closed trade. */
+export function reportLine(ps: Position[], on: string): string | null {
+	const r = report(ps, on), best = r.done[0], worst = r.done.at(-1), n = r.done.length; if (!best || !worst) return null;
+	const each = (p: Position) => `${p.symbol} ${usd(profit(p))}`;
+	return `Report for ${on} (UTC): ${n} ${n === 1 ? "trade" : "trades"} closed, ${r.wins} with a profit. Result: ${usd(r.sum)}. ${r.why.map((w) => `${w.name}: ${w.n}, ${usd(w.sum)}`).join("; ")}.${n > 1 ? ` Best: ${each(best)}. Worst: ${each(worst)}.` : ""}`;
+}
 
 /** The loss that is still possible today if each open position falls to its stop loss. Below zero: no room. */
 export function room(ps: Position[], r: Rules, now: number): number {

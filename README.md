@@ -102,7 +102,7 @@ ssh -L 3420:127.0.0.1:3420 <user>@<server>
 
 ### Messages on your phone
 
-Set `NOTIFY_URL` and the crew sends you a message for each order that waits, each buy, each close and each sale that fails.
+Set `NOTIFY_URL` and the crew sends you a message for each order that waits, each buy, each close and each sale that fails. After midnight UTC it also sends the report of the day.
 
 | App | `NOTIFY_URL` |
 | --- | --- |
@@ -164,6 +164,23 @@ The crew keeps this selection for the next start. Press **Disconnect** to remove
 **What the AI program gets.** It gets your questions, rules, positions and recent cases, and it sends them to its service. The crew turns off its shell, web search and plugins, and starts it in an empty folder. The key of your wallet and the address of your Solana node do not go to it.
 
 **Claude.** Use an API key, as shown below. Anthropic does not permit other apps to send requests through a Free, Pro or Max plan for their users: see [their rules](https://code.claude.com/docs/en/legal-and-compliance).
+
+## Ask your AI app about the crew
+
+The crew has a read-only MCP server at `http://127.0.0.1:3420/mcp`. Your AI app can read the books and run the checks. It cannot send an order or change a rule.
+
+```sh
+claude mcp add --transport http crewbot http://127.0.0.1:3420/mcp
+codex mcp add crewbot --url http://127.0.0.1:3420/mcp
+```
+
+| Tool | Gives |
+| --- | --- |
+| `crew_status` | Mode, rules, result, open positions, last decisions |
+| `daily_report` | One UTC day: closed trades from best to worst, result of each type of exit |
+| `check_token` | The eight checks of the Skeptic on one token, with your rules |
+
+Then ask, for example: "What did my crew do today, and which rule cost the most?" The crew must run. The server answers only this computer. Your AI app sends the answer to its AI service.
 
 ## Chat with a local model or an API key
 

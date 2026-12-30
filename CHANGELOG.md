@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.5.0
+
+- Daily report: after midnight UTC, the Keeper writes the closed trades, the result of each type of exit, and the best and worst trade in the chat. `NOTIFY_URL` sends it to your phone.
+- A read-only MCP server at `http://127.0.0.1:3420/mcp`: ask Claude, Codex or a different AI app about your crew. It cannot send an order.
+
 ## v0.4.0
 
 - Four new rules: trailing stop, longest hold, wait to buy again, and price rise. Saved rules from an earlier version keep them off.
